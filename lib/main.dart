@@ -6,10 +6,10 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 void main() => runApp(const VSxxoidApp());
 
-const bg = Color(0xFF101318);
-const panel = Color(0xFF191E27);
-const edge = Color(0xFF2A3340);
-const blue = Color(0xFF8DB7FF);
+const bg = Color(0xFF20202C);
+const panel = Color(0xFF292936);
+const edge = Color(0xFF3A3A48);
+const blue = Color(0xFF35C99A);
 const muted = Color(0xFF8793A4);
 final ValueNotifier<bool> darkTheme = ValueNotifier<bool>(true);
 
@@ -107,7 +107,7 @@ class _IDEHomeState extends State<IDEHome> {
   final suggestions = <String>[];
   int active = -1;
   int treeRevision = 0;
-  bool explorer = true;
+  bool explorer = false;
   bool terminal = false;
   bool terminalLarge = false;
   double editorFontSize = 12;
@@ -463,13 +463,22 @@ class _IDEHomeState extends State<IDEHome> {
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Column(children: [
       topBar(),
-      Expanded(child: Row(children: [
-        if (explorer) AnimatedContainer(duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic, width: 166, child: explorerPanel()),
-        Expanded(child: Column(children: [
+      Expanded(child: Stack(children: [
+        Positioned.fill(child: Column(children: [
           if (current != null) tabBar(),
           Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 200), switchInCurve: Curves.easeOut, switchOutCurve: Curves.easeIn, child: current == null ? KeyedSubtree(key: const ValueKey('welcome'), child: welcome()) : KeyedSubtree(key: ValueKey('editor-$active-${current!.name}'), child: editorPane()))),
           if (terminal) terminalPanel(),
         ])),
+        if (explorer) ...[
+          Positioned.fill(child: GestureDetector(
+            onTap: () => setState(() => explorer = false),
+            child: Container(color: Colors.black.withValues(alpha: .48)),
+          )),
+          Positioned(left: 0, top: 0, bottom: 0,
+            width: MediaQuery.of(context).size.width * .78,
+            child: Material(elevation: 14, color: panel,
+              child: explorerPanel())),
+        ],
       ])),
       statusBar(),
     ])),
@@ -479,39 +488,55 @@ class _IDEHomeState extends State<IDEHome> {
     tooltip: tip, onPressed: fn, visualDensity: VisualDensity.compact,
     icon: Icon(icon, size: 18, color: muted));
 
-  Widget topBar() => Container(height: 49, color: panel,
-    padding: const EdgeInsets.symmetric(horizontal: 3),
+  Widget topBar() => Container(
+    height: 48,
+    color: panel,
+    padding: const EdgeInsets.symmetric(horizontal: 4),
     child: Row(children: [
-      action(Icons.view_sidebar_outlined, 'Hide/show explorer', () => setState(() => explorer = !explorer)),
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 27, height: 27,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft, end: Alignment.bottomRight,
-              colors: [Color(0xFF75B5FF), Color(0xFF315EDB)],
-            ),
-            boxShadow: const [BoxShadow(color: Color(0x443F82F6), blurRadius: 9, offset: Offset(0, 2))],
-          ),
-          child: const Center(child: Text('</>', style: TextStyle(
-            color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: -1,
-          ))),
-        ),
-        const SizedBox(width: 7),
-        const Text('VSxxoid', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: blue, letterSpacing: .2)),
-      ]),
-      const Spacer(),
-      action(Icons.folder_open, 'Open project', openProject),
-      action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
-      action(Icons.terminal, 'Console', () => setState(() => terminal = !terminal)),
-      action(Icons.extension_outlined, 'Extensions', extensions),
-      action(darkTheme.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, 'Toggle theme', () => darkTheme.value = !darkTheme.value),
-      action(Icons.play_arrow, 'Run HTML', runHtml),
+      action(Icons.menu, 'Open navigation and files', () => setState(() => explorer = !explorer)),
+      const SizedBox(width: 5),
+      Expanded(child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(current?.name ?? 'VSxxoid',
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          Text(root?.name ?? 'Code editor for Android',
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 9, color: muted)),
+        ],
+      )),
       action(Icons.search, 'Find and replace', searchReplace),
-      action(Icons.settings_outlined, 'Editor settings', editorSettings),
-      action(Icons.save_outlined, 'Save', save),
-    ]));
+      action(Icons.save_outlined, 'Save file', save),
+      PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert, color: muted, size: 21),
+        color: panel,
+        onSelected: (value) {
+          switch (value) {
+            case 'new': createItem(folder: false); break;
+            case 'folder': openProject(); break;
+            case 'terminal': setState(() => terminal = !terminal); break;
+            case 'extensions': extensions(); break;
+            case 'theme': darkTheme.value = !darkTheme.value; break;
+            case 'run': runHtml(); break;
+            case 'settings': editorSettings(); break;
+            case 'line': goToLine(); break;
+          }
+        },
+        itemBuilder: (context) => const [
+          PopupMenuItem(value: 'new', child: ListTile(leading: Icon(Icons.note_add_outlined), title: Text('New file'))),
+          PopupMenuItem(value: 'folder', child: ListTile(leading: Icon(Icons.folder_open), title: Text('Open folder'))),
+          PopupMenuItem(value: 'terminal', child: ListTile(leading: Icon(Icons.terminal), title: Text('Terminal'))),
+          PopupMenuItem(value: 'run', child: ListTile(leading: Icon(Icons.play_arrow), title: Text('Run HTML'))),
+          PopupMenuItem(value: 'line', child: ListTile(leading: Icon(Icons.format_line_spacing), title: Text('Go to line'))),
+          PopupMenuItem(value: 'extensions', child: ListTile(leading: Icon(Icons.extension_outlined), title: Text('Extensions'))),
+          PopupMenuItem(value: 'theme', child: ListTile(leading: Icon(Icons.palette_outlined), title: Text('Change theme'))),
+          PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings'))),
+        ],
+      ),
+    ]),
+  );
 
   Widget explorerPanel() => Container(
     decoration: const BoxDecoration(color: panel, border: Border(right: BorderSide(color: edge))),
@@ -542,16 +567,88 @@ class _IDEHomeState extends State<IDEHome> {
         ])))),
     ]));
 
-  Widget welcome() => Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(
-    mainAxisAlignment: MainAxisAlignment.center, children: [
-      const Icon(Icons.code, size: 48, color: blue),
-      const SizedBox(height: 14),
-      const Text('Open a project folder', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 7),
-      const Text('Your files will appear in the explorer.', style: TextStyle(fontSize: 11, color: muted)),
-      const SizedBox(height: 16),
-      FilledButton.icon(onPressed: openProject, icon: const Icon(Icons.folder_open), label: const Text('Open folder')),
-    ])));
+  Widget welcome() => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height * .68),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 20),
+          Row(children: [
+            Container(
+              width: 44, height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFF193D39),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.code_rounded, color: blue, size: 27),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Welcome to VSxxoid', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                SizedBox(height: 3),
+                Text('Your code editor for Android', style: TextStyle(fontSize: 11, color: muted)),
+              ],
+            )),
+          ]),
+          const SizedBox(height: 34),
+          const Text('GET STARTED', style: TextStyle(fontSize: 10, letterSpacing: 1.3, color: muted, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          _welcomeAction(Icons.note_add_outlined, 'New file', 'Create a file in your project', () async {
+            if (root == null) await openProject();
+            if (root != null && mounted) await createItem(folder: false);
+          }),
+          _welcomeAction(Icons.folder_open_outlined, 'Open folder', 'Browse and edit a project folder', openProject),
+          _welcomeAction(Icons.history, 'Open recent project', 'Choose a previously granted folder', () async {
+            final grants = await saf.persistedPermissions();
+            if (grants.isEmpty) { toast('No saved project folders yet.'); return; }
+            final selected = await showModalBottomSheet<SafDocumentFile>(
+              context: context,
+              backgroundColor: panel,
+              builder: (context) => SafeArea(child: ListView(
+                shrinkWrap: true,
+                children: grants.map((grant) => ListTile(
+                  leading: const Icon(Icons.folder_outlined, color: blue),
+                  title: Text(grant.uri.split('/').last),
+                  subtitle: Text(grant.uri, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () async {
+                    final dir = await saf.stat(grant.uri);
+                    if (dir != null) Navigator.pop(context, dir);
+                  },
+                )).toList(),
+              )),
+            );
+            if (selected != null && mounted) {
+              setState(() { root = selected; docs.clear(); active = -1; editor.clear(); treeRevision++; status = 'Project opened'; });
+            }
+          }),
+          const SizedBox(height: 26),
+          const Text('CONFIGURE', style: TextStyle(fontSize: 10, letterSpacing: 1.3, color: muted, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          _welcomeAction(Icons.settings_outlined, 'Settings', 'Editor preferences and appearance', editorSettings),
+          _welcomeAction(Icons.palette_outlined, 'Change theme', 'Switch between dark and light appearance', () => darkTheme.value = !darkTheme.value),
+          _welcomeAction(Icons.extension_outlined, 'Explore extensions', 'Manage built-in language packs', extensions),
+          const SizedBox(height: 22),
+          const Divider(color: edge),
+          const SizedBox(height: 8),
+          const Text('VSxxoid • Mobile development workspace', style: TextStyle(fontSize: 10, color: muted)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _welcomeAction(IconData icon, String title, String subtitle, VoidCallback onTap) =>
+    ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Icon(icon, size: 19, color: muted),
+      title: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 10, color: muted)),
+      onTap: onTap,
+    );
 
   Widget tabBar() => SizedBox(height: 36, child: Container(color: panel,
     child: ListView(scrollDirection: Axis.horizontal, children: docs.asMap().entries.map((e) =>
