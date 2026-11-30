@@ -30,9 +30,32 @@ jobs:
       - name: Build VSxxoid Android release APK
         working-directory: acode-core
         run: bun run build
+      - name: Sign and verify VSxxoid APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="acode-core/platforms/android/app/build/outputs/apk/release"
+          UNSIGNED="$APK_DIR/app-release-unsigned.apk"
+          SIGNED="$APK_DIR/VSxxoid-release.apk"
+          test -f "$UNSIGNED"
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/vsxxoid-debug.keystore" \
+            -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=VSxxoid Debug,O=VSxxoid,C=IN"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" sign \
+            --ks "$RUNNER_TEMP/vsxxoid-debug.keystore" \
+            --ks-pass pass:android --key-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --out "$SIGNED" "$UNSIGNED"
+          "$APKSIGNER" verify --verbose "$SIGNED"
+          ls -lh "$SIGNED"
       - name: Upload VSxxoid APK
         uses: actions/upload-artifact@v4
         with:
           name: VSxxoid-Acode-based-Android-APK
-          path: acode-core/platforms/android/app/build/outputs/apk/release/app-release.apk
+          path: acode-core/platforms/android/app/build/outputs/apk/release/VSxxoid-release.apk
           if-no-files-found: error
