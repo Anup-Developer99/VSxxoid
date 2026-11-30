@@ -6,11 +6,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 void main() => runApp(const VSxxoidApp());
 
-const bg = Color(0xFF20202C);
-const panel = Color(0xFF292936);
-const edge = Color(0xFF3A3A48);
-const blue = Color(0xFF35C99A);
-const muted = Color(0xFF8793A4);
+const bg = Color(0xFF1E1E1E);
+const panel = Color(0xFF252526);
+const edge = Color(0xFF383838);
+const blue = Color(0xFF007ACC);
+const muted = Color(0xFF9DA3AA);
 final ValueNotifier<bool> darkTheme = ValueNotifier<bool>(true);
 
 class VSxxoidApp extends StatelessWidget {
@@ -491,28 +491,34 @@ class _IDEHomeState extends State<IDEHome> {
 
   Widget topBar() => Container(
     height: 48,
-    color: panel,
-    padding: const EdgeInsets.symmetric(horizontal: 4),
+    color: const Color(0xFF202020),
+    padding: const EdgeInsets.symmetric(horizontal: 5),
     child: Row(children: [
-      action(Icons.menu, 'Open navigation and files', () => setState(() => explorer = !explorer)),
-      const SizedBox(width: 5),
+      action(Icons.menu_rounded, 'Explorer', () => setState(() => explorer = !explorer)),
+      Container(width: 1, height: 24, color: edge, margin: const EdgeInsets.symmetric(horizontal: 5)),
+      Container(
+        width: 27, height: 27,
+        decoration: BoxDecoration(color: const Color(0xFF153B5C), borderRadius: BorderRadius.circular(6)),
+        child: const Icon(Icons.code_rounded, size: 19, color: Color(0xFF42A5F5)),
+      ),
+      const SizedBox(width: 8),
       Expanded(child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(current?.name ?? 'VSxxoid',
             maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          Text(root?.name ?? 'Code editor for Android',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFE6E6E6))),
+          Text(root?.name ?? 'Acode-style mobile editor',
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 9, color: muted)),
         ],
       )),
-      action(Icons.search, 'Find and replace', searchReplace),
-      action(Icons.save_outlined, 'Save file', save),
+      action(Icons.search_rounded, 'Find in file', searchReplace),
+      action(Icons.save_outlined, 'Save', save),
       PopupMenuButton<String>(
-        icon: const Icon(Icons.more_vert, color: muted, size: 21),
-        color: panel,
+        icon: const Icon(Icons.more_vert, color: muted, size: 20),
+        color: const Color(0xFF2D2D30),
         onSelected: (value) {
           switch (value) {
             case 'new': createItem(folder: false); break;
@@ -529,10 +535,10 @@ class _IDEHomeState extends State<IDEHome> {
           PopupMenuItem(value: 'new', child: ListTile(leading: Icon(Icons.note_add_outlined), title: Text('New file'))),
           PopupMenuItem(value: 'folder', child: ListTile(leading: Icon(Icons.folder_open), title: Text('Open folder'))),
           PopupMenuItem(value: 'terminal', child: ListTile(leading: Icon(Icons.terminal), title: Text('Terminal'))),
-          PopupMenuItem(value: 'run', child: ListTile(leading: Icon(Icons.play_arrow), title: Text('Run HTML'))),
+          PopupMenuItem(value: 'run', child: ListTile(leading: Icon(Icons.play_arrow), title: Text('Run / Preview'))),
           PopupMenuItem(value: 'line', child: ListTile(leading: Icon(Icons.format_line_spacing), title: Text('Go to line'))),
           PopupMenuItem(value: 'extensions', child: ListTile(leading: Icon(Icons.extension_outlined), title: Text('Extensions'))),
-          PopupMenuItem(value: 'theme', child: ListTile(leading: Icon(Icons.palette_outlined), title: Text('Change theme'))),
+          PopupMenuItem(value: 'theme', child: ListTile(leading: Icon(Icons.palette_outlined), title: Text('Theme'))),
           PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings'))),
         ],
       ),
@@ -540,103 +546,110 @@ class _IDEHomeState extends State<IDEHome> {
   );
 
   Widget explorerPanel() => Container(
-    decoration: const BoxDecoration(color: panel, border: Border(right: BorderSide(color: edge))),
+    color: const Color(0xFF252526),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(8, 10, 2, 5), child: Row(children: [
-        const Expanded(child: Text('EXPLORER', style: TextStyle(fontSize: 9, letterSpacing: 1.2, color: muted))),
-        action(Icons.create_new_folder_outlined, 'New folder', () => createItem(folder: true)),
-        action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
-      ])),
+      Container(
+        height: 42, padding: const EdgeInsets.only(left: 14, right: 5),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: edge))),
+        child: Row(children: [
+          const Expanded(child: Text('EXPLORER', style: TextStyle(fontSize: 11, letterSpacing: 1.1, color: Color(0xFFCCCCCC), fontWeight: FontWeight.w600))),
+          action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
+          action(Icons.create_new_folder_outlined, 'New folder', () => createItem(folder: true)),
+          action(Icons.refresh, 'Refresh project', () => setState(() => treeRevision++)),
+          action(Icons.close, 'Close explorer', () => setState(() => explorer = false)),
+        ]),
+      ),
       if (root == null) Expanded(child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.folder_open, color: muted, size: 28),
-        const SizedBox(height: 7),
-        const Text('No project', style: TextStyle(fontSize: 10, color: muted)),
-        TextButton(onPressed: openProject, child: const Text('Open folder', style: TextStyle(fontSize: 10))),
+        const Icon(Icons.folder_open_outlined, color: muted, size: 30),
+        const SizedBox(height: 9),
+        const Text('No folder opened', style: TextStyle(fontSize: 12, color: muted)),
+        const SizedBox(height: 5),
+        FilledButton.tonal(onPressed: openProject, child: const Text('Open Folder')),
       ])))
       else ...[
-        Padding(padding: const EdgeInsets.all(8), child: Text(root!.name.toUpperCase(),
-          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
-        Expanded(child: SafFileTree(key: ValueKey(treeRevision), saf: saf, directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
+        Container(height: 35, padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.centerLeft, color: const Color(0xFF2D2D30),
+          child: Text(root!.name.toUpperCase(), overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFFE2E2E2)))),
+        Expanded(child: SingleChildScrollView(child: SafFileTree(
+          key: ValueKey(treeRevision), saf: saf, directory: root!, depth: 0,
+          onOpen: openFile, onMenu: itemMenu))),
       ],
-      const Divider(height: 1, color: edge),
-      const Padding(padding: EdgeInsets.all(8), child: Text('OPEN EDITORS', style: TextStyle(fontSize: 9, color: muted))),
-      ...docs.asMap().entries.map((e) => InkWell(onTap: () => selectDoc(e.key),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), child: Row(children: [
-          const Icon(Icons.code, size: 12, color: blue), const SizedBox(width: 5),
-          Expanded(child: Text(e.value.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10))),
-          if (e.value.dirty) const Icon(Icons.circle, size: 5, color: blue),
-        ])))),
-    ]));
+      Container(height: 34, alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: const BoxDecoration(color: Color(0xFF2D2D30), border: Border(top: BorderSide(color: edge))),
+        child: const Text('OPEN EDITORS', style: TextStyle(fontSize: 10, color: Color(0xFFCCCCCC), fontWeight: FontWeight.w600))),
+      if (docs.isEmpty) const Padding(padding: EdgeInsets.all(12),
+        child: Text('No open editors', style: TextStyle(fontSize: 10, color: muted)))
+      else ...docs.asMap().entries.map((e) => InkWell(
+        onTap: () => selectDoc(e.key),
+        child: Container(height: 31, padding: const EdgeInsets.symmetric(horizontal: 12),
+          color: e.key == active ? const Color(0xFF37373D) : Colors.transparent,
+          child: Row(children: [
+            Icon(Icons.insert_drive_file_outlined, size: 13, color: blue),
+            const SizedBox(width: 8),
+            Expanded(child: Text(e.value.name, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Color(0xFFD4D4D4)))),
+            if (e.value.dirty) const Icon(Icons.circle, size: 6, color: Color(0xFFE2C08D)),
+          ])),
+      )),
+    ]),
+  );
 
-  Widget welcome() => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height * .68),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 20),
+  Widget welcome() => Container(
+    color: bg,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height * .68),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 18),
           Row(children: [
-            Container(
-              width: 44, height: 44,
-              decoration: BoxDecoration(
-                color: const Color(0xFF193D39),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.code_rounded, color: blue, size: 27),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Welcome to VSxxoid', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                SizedBox(height: 3),
-                Text('Your code editor for Android', style: TextStyle(fontSize: 11, color: muted)),
-              ],
-            )),
+            Container(width: 54, height: 54,
+              decoration: BoxDecoration(color: const Color(0xFF153B5C), borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.code_rounded, color: Color(0xFF42A5F5), size: 32)),
+            const SizedBox(width: 14),
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('VSxxoid', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700, color: Color(0xFFE6E6E6))),
+              SizedBox(height: 3),
+              Text('Code editor for Android', style: TextStyle(fontSize: 12, color: muted)),
+            ])),
           ]),
           const SizedBox(height: 34),
-          const Text('GET STARTED', style: TextStyle(fontSize: 10, letterSpacing: 1.3, color: muted, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          _welcomeAction(Icons.note_add_outlined, 'New file', 'Create a file in your project', () async {
+          const Text('START', style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: Color(0xFF9DA3AA), fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          _welcomeAction(Icons.note_add_outlined, 'New File', 'Create a file in your workspace', () async {
             if (root == null) await openProject();
             if (root != null && mounted) await createItem(folder: false);
           }),
-          _welcomeAction(Icons.folder_open_outlined, 'Open folder', 'Browse and edit a project folder', openProject),
-          _welcomeAction(Icons.history, 'Open recent project', 'Choose a previously granted folder', () async {
+          _welcomeAction(Icons.folder_open_outlined, 'Open Folder', 'Open a project from device storage', openProject),
+          _welcomeAction(Icons.history_rounded, 'Recent Folders', 'Continue working on a saved project', () async {
             final grants = await saf.persistedPermissions();
-            if (grants.isEmpty) { toast('No saved project folders yet.'); return; }
+            if (grants.isEmpty) { toast('No recent folders. Open a folder first.'); return; }
             final selected = await showModalBottomSheet<SafDocumentFile>(
-              context: context,
-              backgroundColor: panel,
-              builder: (context) => SafeArea(child: ListView(
-                shrinkWrap: true,
+              context: context, backgroundColor: panel,
+              builder: (context) => SafeArea(child: ListView(shrinkWrap: true,
                 children: grants.map((grant) => ListTile(
                   leading: const Icon(Icons.folder_outlined, color: blue),
                   title: Text(grant.uri.split('/').last),
                   subtitle: Text(grant.uri, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: () async {
-                    final dir = await saf.stat(grant.uri);
-                    if (dir != null) Navigator.pop(context, dir);
-                  },
-                )).toList(),
-              )),
+                  onTap: () async { final dir = await saf.stat(grant.uri); if (dir != null) Navigator.pop(context, dir); },
+                )).toList())),
             );
             if (selected != null && mounted) {
               setState(() { root = selected; docs.clear(); active = -1; editor.clear(); treeRevision++; status = 'Project opened'; });
             }
           }),
-          const SizedBox(height: 26),
-          const Text('CONFIGURE', style: TextStyle(fontSize: 10, letterSpacing: 1.3, color: muted, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 28),
+          const Text('PREFERENCES', style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: muted, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
-          _welcomeAction(Icons.settings_outlined, 'Settings', 'Editor preferences and appearance', editorSettings),
-          _welcomeAction(Icons.palette_outlined, 'Change theme', 'Switch between dark and light appearance', () => darkTheme.value = !darkTheme.value),
-          _welcomeAction(Icons.extension_outlined, 'Explore extensions', 'Manage built-in language packs', extensions),
+          _welcomeAction(Icons.palette_outlined, 'Appearance', 'Switch editor theme', () => darkTheme.value = !darkTheme.value),
+          _welcomeAction(Icons.extension_outlined, 'Extensions', 'Manage language packs', extensions),
+          _welcomeAction(Icons.settings_outlined, 'Editor Settings', 'Font size, word wrap and editor options', editorSettings),
           const SizedBox(height: 22),
           const Divider(color: edge),
-          const SizedBox(height: 8),
-          const Text('VSxxoid • Mobile development workspace', style: TextStyle(fontSize: 10, color: muted)),
-        ],
+          const SizedBox(height: 10),
+          const Text('VSxxoid  •  Mobile code workspace', style: TextStyle(fontSize: 10, color: muted)),
+        ]),
       ),
     ),
   );
@@ -651,23 +664,27 @@ class _IDEHomeState extends State<IDEHome> {
       onTap: onTap,
     );
 
-  Widget tabBar() => SizedBox(height: 36, child: Container(color: panel,
+  Widget tabBar() => SizedBox(height: 38, child: Container(
+    color: const Color(0xFF252526),
     child: ListView(scrollDirection: Axis.horizontal, children: docs.asMap().entries.map((e) =>
       InkWell(onTap: () => selectDoc(e.key), child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: e.key == active ? bg : panel,
-          border: Border(top: BorderSide(color: e.key == active ? blue : Colors.transparent, width: 2), right: const BorderSide(color: edge))),
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: e.key == active ? bg : const Color(0xFF2D2D30),
+          border: Border(top: BorderSide(color: e.key == active ? blue : Colors.transparent, width: 2),
+            right: const BorderSide(color: edge))),
         child: Row(children: [
-          const Icon(Icons.description_outlined, size: 12, color: blue),
-          const SizedBox(width: 4),
-          Text(e.value.name, style: const TextStyle(fontSize: 10)),
-          if (e.value.dirty) const Icon(Icons.circle, size: 5, color: blue),
-          GestureDetector(onTap: () => closeDoc(e.key), child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.close, size: 11, color: muted))),
+          Icon(Icons.insert_drive_file_outlined, size: 13, color: e.key == active ? const Color(0xFF75BEFF) : muted),
+          const SizedBox(width: 6),
+          Text(e.value.name, style: TextStyle(fontSize: 11, color: e.key == active ? const Color(0xFFE6E6E6) : muted)),
+          if (e.value.dirty) const Padding(padding: EdgeInsets.only(left: 5), child: Icon(Icons.circle, size: 6, color: Color(0xFFE2C08D))),
+          GestureDetector(onTap: () => closeDoc(e.key), child: const Padding(padding: EdgeInsets.only(left: 8),
+            child: Icon(Icons.close, size: 12, color: muted))),
         ]),
       ))).toList())));
 
   Widget editorPane() => Column(children: [
-    Container(height: 34, color: panel, child: Row(children: [
+    Container(height: 38, color: const Color(0xFF252526), child: Row(children: [
       action(Icons.search, 'Find and replace', searchReplace),
       action(Icons.format_line_spacing, 'Go to line', goToLine),
       action(Icons.remove, 'Decrease font size', () => setState(() => editorFontSize = (editorFontSize - 1).clamp(10, 22).toDouble())),
@@ -788,11 +805,11 @@ class _IDEHomeState extends State<IDEHome> {
       ])),
     ]));
 
-  Widget statusBar() => Container(height: 23, color: const Color(0xFF26384F),
+  Widget statusBar() => Container(height: 25, color: const Color(0xFF007ACC),
     padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [
       const Icon(Icons.code, size: 11, color: Colors.white),
       const SizedBox(width: 5),
-      Expanded(child: Text(status, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.white))),
+      Expanded(child: Text(status, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.white))),
       if (current != null) Text(current!.ext.toUpperCase(), style: const TextStyle(fontSize: 9, color: Colors.white)),
       const SizedBox(width: 7),
       const Text('UTF-8', style: TextStyle(fontSize: 9, color: Colors.white)),
