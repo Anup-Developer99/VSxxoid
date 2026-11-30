@@ -385,8 +385,8 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.save_outlined, 'Save', save),
     ]));
 
-  Widget explorerPanel() => Container(color: panel,
-    decoration: const BoxDecoration(border: Border(right: BorderSide(color: edge))),
+  Widget explorerPanel() => Container(
+    decoration: const BoxDecoration(color: panel, border: Border(right: BorderSide(color: edge))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.fromLTRB(8, 10, 2, 5), child: Row(children: [
         const Expanded(child: Text('EXPLORER', style: TextStyle(fontSize: 9, letterSpacing: 1.2, color: muted))),
