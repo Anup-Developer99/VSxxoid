@@ -24,38 +24,40 @@ jobs:
       - name: Generate Android project files
         run: flutter create --platforms=android --org dev.vsxxoid .
       - name: Set Android compile SDK
+        shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
-          candidates = [
+          candidates = (
               Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
-          ]
-          for path in candidates:
-              if not path.exists():
+          )
+
+          for gradle_file in candidates:
+              if not gradle_file.is_file():
                   continue
-              source = path.read_text()
-              updated, count = re.subn(
-                  r'compileSdk\\s*(?:=\\s*)?flutter\\.compileSdkVersion',
-                  'compileSdk = 36' if path.suffix == ".kts" else 'compileSdk 36',
-                  source,
-                  count=1,
-              )
-              if count == 0:
-                  updated, count = re.subn(
-                      r'compileSdkVersion\\s+flutter\\.compileSdkVersion',
-                      'compileSdkVersion 36',
-                      source,
-                      count=1,
-                  )
-              if count:
-                  path.write_text(updated)
-                  print(f"Configured {path} to compile against Android API 36")
-                  break
+
+              lines = gradle_file.read_text().splitlines()
+              for index, line in enumerate(lines):
+                  if "compileSdk" in line and "flutter.compileSdkVersion" in line:
+                      indent = line[:len(line) - len(line.lstrip())]
+                      if gradle_file.name.endswith(".kts"):
+                          lines[index] = indent + "compileSdk = 36"
+                      else:
+                          lines[index] = indent + "compileSdkVersion 36"
+
+                      gradle_file.write_text("\n".join(lines) + "\n")
+                      print(f"Updated {gradle_file}: Android compile SDK 36")
+                      break
+              else:
+                  continue
+              break
           else:
-              raise SystemExit("Could not find a supported compileSdk declaration in android/app Gradle file")
+              raise SystemExit(
+                  "ERROR: Could not locate 'flutter.compileSdkVersion' "
+                  "in android/app/build.gradle(.kts)."
+              )
           PY
       - name: Resolve packages
         run: flutter pub get
