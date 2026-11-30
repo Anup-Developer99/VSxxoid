@@ -84,7 +84,7 @@ jobs:
               if path.is_file():
                   current = path.read_text()
                   if "name.startsWith(\"lintVital\")" not in current:
-                      path.write_text(current.rstrip() + "\\n\\n" + config)
+                      path.write_text(current.rstrip() + "\n\n" + config)
                   print(f"Configured release lint task exclusion in {path}")
                   break
           else:
