@@ -23,6 +23,40 @@ jobs:
           cache: true
       - name: Generate Android project files
         run: flutter create --platforms=android --org dev.vsxxoid .
+      - name: Set Android compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              source = path.read_text()
+              updated, count = re.subn(
+                  r'compileSdk\\s*(?:=\\s*)?flutter\\.compileSdkVersion',
+                  'compileSdk = 36' if path.suffix == ".kts" else 'compileSdk 36',
+                  source,
+                  count=1,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r'compileSdkVersion\\s+flutter\\.compileSdkVersion',
+                      'compileSdkVersion 36',
+                      source,
+                      count=1,
+                  )
+              if count:
+                  path.write_text(updated)
+                  print(f"Configured {path} to compile against Android API 36")
+                  break
+          else:
+              raise SystemExit("Could not find a supported compileSdk declaration in android/app Gradle file")
+          PY
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze Dart
