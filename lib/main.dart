@@ -101,6 +101,7 @@ class _IDEHomeState extends State<IDEHome> {
   final saf = Saf();
   final docs = <Doc>[];
   final editor = SyntaxController();
+  final ScrollController lineNumbersScroll = ScrollController();
   final terminalInput = TextEditingController();
   final terminalLines = <String>['VSxxoid project console', 'Type help for commands.'];
   final installed = <String>{'HTML & CSS', 'Dart Basics', 'JavaScript Basics'};
@@ -118,7 +119,7 @@ class _IDEHomeState extends State<IDEHome> {
   Doc? get current => active < 0 || active >= docs.length ? null : docs[active];
 
   @override
-  void dispose() { editor.dispose(); terminalInput.dispose(); super.dispose(); }
+  void dispose() { editor.dispose(); lineNumbersScroll.dispose(); terminalInput.dispose(); super.dispose(); }
 
   String language(String name) {
     switch (name.split('.').last.toLowerCase()) {
@@ -298,7 +299,7 @@ class _IDEHomeState extends State<IDEHome> {
     ));
     input.dispose();
     if (line == null || line < 1) return;
-    final lines = editor.text.split('\\n');
+    final lines = editor.text.split('\n');
     final target = (line - 1).clamp(0, lines.length - 1);
     final offset = lines.take(target).fold<int>(0, (sum, item) => sum + item.length + 1);
     editor.selection = TextSelection.collapsed(offset: offset.clamp(0, editor.text.length));
@@ -683,16 +684,84 @@ class _IDEHomeState extends State<IDEHome> {
           child: ActionChip(label: Text(s, style: const TextStyle(fontSize: 10)), onPressed: () => applySuggestion(s),
             visualDensity: VisualDensity.compact))).toList()))),
     Expanded(child: Row(children: [
-      SizedBox(width: 30, child: ValueListenableBuilder<TextEditingValue>(valueListenable: editor,
-        builder: (context, value, _) => SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.end,
-          children: List.generate('\n'.allMatches(value.text).length + 1, (i) =>
-            SizedBox(height: 21, child: Text((i + 1).toString(), style: const TextStyle(fontSize: 9, color: Color(0xFF586577))))))))),
-      Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(7, 10, 7, 6),
-        child: TextField(controller: editor, onChanged: onEdit, expands: true, maxLines: null, minLines: null,
-          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
-          textAlignVertical: TextAlignVertical.top, cursorColor: blue,
-          style: TextStyle(fontFamily: 'monospace', fontSize: editorFontSize, height: 1.6),
-          decoration: const InputDecoration(border: InputBorder.none, isCollapsed: true)))),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: editor,
+        builder: (context, value, _) {
+          final lineCount = '\n'.allMatches(value.text).length + 1;
+          final lineHeight = editorFontSize * 1.6;
+          return Container(
+            width: lineCount >= 1000 ? 42 : 34,
+            color: panel.withValues(alpha: .35),
+            child: SingleChildScrollView(
+              controller: lineNumbersScroll,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: List.generate(lineCount, (index) => SizedBox(
+                    height: lineHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 7),
+                      child: Text(
+                        '${index + 1}',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          height: lineHeight / 10,
+                          color: const Color(0xFF718096),
+                        ),
+                      ),
+                    ),
+                  )),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(7, 10, 7, 6),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.axis == Axis.vertical && lineNumbersScroll.hasClients) {
+                final max = lineNumbersScroll.position.maxScrollExtent;
+                lineNumbersScroll.jumpTo(notification.metrics.pixels.clamp(0.0, max));
+              }
+              return false;
+            },
+            child: TextField(
+              controller: editor,
+              onChanged: onEdit,
+              expands: true,
+              maxLines: null,
+              minLines: null,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.multiline,
+              textAlignVertical: TextAlignVertical.top,
+              cursorColor: blue,
+              strutStyle: StrutStyle(
+                fontFamily: 'monospace',
+                fontSize: editorFontSize,
+                height: 1.6,
+                forceStrutHeight: true,
+              ),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: editorFontSize,
+                height: 1.6,
+              ),
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                isCollapsed: true,
+              ),
+            ),
+          ),
+        ),
+      ),
     ])),
   ]);
 
