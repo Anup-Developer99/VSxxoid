@@ -141,7 +141,7 @@ class _WorkspaceState extends State<Workspace> {
     final q = search.text;
     if (q.isEmpty) return;
     final source = editor.text;
-    final start = editor.selection.isValid ? editor.selection.end.clamp(0, source.length) : 0;
+    final start = editor.selection.isValid ? editor.selection.end.clamp(0, source.length).toInt() : 0;
     var at = source.indexOf(q, start);
     if (at < 0) at = source.indexOf(q);
     if (at < 0) { setState(() => status = 'No match found'); return; }
