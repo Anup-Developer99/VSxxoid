@@ -11,16 +11,30 @@ const bg = Color(0xFF101318);
 const panel = Color(0xFF191E27);
 const edge = Color(0xFF2A3340);
 const blue = Color(0xFF8DB7FF);
-const muted = Color(0xFF8793A4);\nfinal ValueNotifier<bool> darkTheme = ValueNotifier<bool>(true);
+const muted = Color(0xFF8793A4);
+final ValueNotifier<bool> darkTheme = ValueNotifier<bool>(true);
 
 class VSxxoidApp extends StatelessWidget {
   const VSxxoidApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'VSxxoid', debugShowCheckedModeBanner: false,
-    theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
-      colorScheme: const ColorScheme.dark(primary: blue, surface: panel), useMaterial3: true),
-    home: const IDEHome(),
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: darkTheme,
+    builder: (context, isDark, _) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF5797F5),
+        brightness: isDark ? Brightness.dark : Brightness.light,
+      );
+      return MaterialApp(
+        title: 'VSxxoid', debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: isDark ? Brightness.dark : Brightness.light,
+          colorScheme: scheme,
+          scaffoldBackgroundColor: isDark ? bg : const Color(0xFFF3F5F8),
+          useMaterial3: true,
+        ),
+        home: const IDEHome(),
+      );
+    },
   );
 }
 
@@ -91,6 +105,7 @@ class _IDEHomeState extends State<IDEHome> {
   final installed = <String>{'HTML & CSS', 'Dart Basics', 'JavaScript Basics'};
   final suggestions = <String>[];
   int active = -1;
+  int treeRevision = 0;
   bool explorer = true;
   bool terminal = false;
   bool terminalLarge = false;
@@ -292,7 +307,8 @@ class _IDEHomeState extends State<IDEHome> {
         docs.removeWhere((d) => d.path == entity.path || (entity is Directory && (d.path ?? '').startsWith(entity.path + Platform.pathSeparator)));
         if (docs.isEmpty) { active = -1; editor.clear(); }
         else if (active >= docs.length) { active = docs.length - 1; editor.text = current!.text; }
-        treeRevision++;\n        status = 'Deleted';
+        treeRevision++;
+        status = 'Deleted';
       });
     } catch (e) { toast('Delete failed: $e'); }
   }
@@ -380,7 +396,8 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.folder_open, 'Open project', openProject),
       action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
       action(Icons.terminal, 'Console', () => setState(() => terminal = !terminal)),
-      action(Icons.extension_outlined, 'Extensions', extensions),\n      action(darkTheme.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, 'Toggle theme', () => darkTheme.value = !darkTheme.value),
+      action(Icons.extension_outlined, 'Extensions', extensions),
+      action(darkTheme.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, 'Toggle theme', () => darkTheme.value = !darkTheme.value),
       action(Icons.play_arrow, 'Run HTML', runHtml),
       action(Icons.save_outlined, 'Save', save),
     ]));
