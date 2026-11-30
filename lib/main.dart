@@ -1,392 +1,548 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 void main() => runApp(const VSxxoidApp());
 
-const bg = Color(0xFF101216);
-const panel = Color(0xFF191D24);
-const line = Color(0xFF2A303B);
-const accent = Color(0xFF8DB7FF);
-const muted = Color(0xFF8993A3);
+const bg = Color(0xFF101318);
+const panel = Color(0xFF191E27);
+const edge = Color(0xFF2A3340);
+const blue = Color(0xFF8DB7FF);
+const muted = Color(0xFF8793A4);
 
 class VSxxoidApp extends StatelessWidget {
   const VSxxoidApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'VSxxoid',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: bg,
-      colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
-      useMaterial3: true,
-    ),
-    home: const Workspace(),
+    title: 'VSxxoid', debugShowCheckedModeBanner: false,
+    theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
+      colorScheme: const ColorScheme.dark(primary: blue, surface: panel), useMaterial3: true),
+    home: const IDEHome(),
   );
 }
 
-class Document {
-  Document(this.name, this.content, {this.path, this.dirty = false});
+class Doc {
+  Doc(this.name, this.text, {this.path, this.dirty = false});
   final String name;
   final String? path;
-  String content;
+  String text;
   bool dirty;
-  String get type {
-    final dot = name.lastIndexOf('.');
-    return dot < 0 ? 'TEXT' : name.substring(dot + 1).toUpperCase();
+  String get ext => name.contains('.') ? name.split('.').last.toLowerCase() : 'txt';
+}
+
+class SyntaxController extends TextEditingController {
+  String language = 'txt';
+  static const keywordMap = <String, String>{
+    'dart': 'abstract async await break case catch class const continue default do else enum extends false final finally for if import in is late null return static super switch this throw true try var void while',
+    'javascript': 'async await break case catch class const continue default delete do else export extends false finally for function if import in let new null return static super switch this throw true try typeof var void while',
+    'python': 'and as assert async await break class continue def del elif else except False finally for from if import in is lambda None not or pass raise return True try while with yield',
+    'cpp': 'auto bool break case catch char class const continue default delete do double else false float for if int long namespace new nullptr private public return short signed sizeof static struct switch this throw true try unsigned using virtual void while',
+    'java': 'abstract boolean break byte case catch char class const continue default do double else enum extends false final finally float for if implements import instanceof int interface long new null private public return short static super switch this throw true try void while',
+    'html': 'html head body title meta link script style div span section header footer main nav button input form label p h1 h2 h3 ul li a img',
+    'css': 'align-items background border color display flex font-size height justify-content margin padding position width',
+  };
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    final base = style ?? const TextStyle(fontFamily: 'monospace', fontSize: 13);
+    final lang = language == 'js' ? 'javascript' : language;
+    final keys = (keywordMap[lang] ?? keywordMap['javascript']!).split(' ').toSet();
+    final regex = RegExp(r'//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|<\/?[A-Za-z][^>]*>');
+    final spans = <TextSpan>[];
+    var cursor = 0;
+    for (final m in regex.allMatches(text)) {
+      if (m.start > cursor) spans.add(TextSpan(text: text.substring(cursor, m.start), style: base));
+      final token = m.group(0)!;
+      Color c = const Color(0xFFD9E0EA);
+      if (token.startsWith('//') || token.startsWith('#') || token.startsWith('/*')) {
+        c = const Color(0xFF7F9B83);
+      } else if (token.startsWith('"')) {
+        c = const Color(0xFFCEAB78);
+      } else if (RegExp(r'^\d').hasMatch(token)) {
+        c = const Color(0xFFB9A0E5);
+      } else if (token.startsWith('<')) {
+        c = const Color(0xFF80C6D6);
+      } else if (keys.contains(token)) {
+        c = const Color(0xFFC792EA);
+      }
+      spans.add(TextSpan(text: token, style: base.copyWith(color: c)));
+      cursor = m.end;
+    }
+    if (cursor < text.length) spans.add(TextSpan(text: text.substring(cursor), style: base));
+    return TextSpan(style: base, children: spans);
   }
 }
 
-class Workspace extends StatefulWidget {
-  const Workspace({super.key});
+class IDEHome extends StatefulWidget {
+  const IDEHome({super.key});
   @override
-  State<Workspace> createState() => _WorkspaceState();
+  State<IDEHome> createState() => _IDEHomeState();
 }
 
-class _WorkspaceState extends State<Workspace> {
-  final docs = <Document>[];
-  final editor = TextEditingController();
-  final search = TextEditingController();
-  final focus = FocusNode();
+class _IDEHomeState extends State<IDEHome> {
+  Directory? root;
+  final docs = <Doc>[];
+  final editor = SyntaxController();
+  final terminalInput = TextEditingController();
+  final terminalLines = <String>['VSxxoid project console', 'Type help for commands.'];
+  final installed = <String>{'HTML & CSS', 'Dart Basics', 'JavaScript Basics'};
+  final suggestions = <String>[];
   int active = -1;
-  int untitled = 1;
-  bool searching = false;
-  String status = 'Ready';
-  Document? get current => active < 0 || active >= docs.length ? null : docs[active];
+  bool explorer = true;
+  bool terminal = false;
+  bool terminalLarge = false;
+  bool showSuggestions = false;
+  String status = 'Open a project folder';
+  Doc? get current => active < 0 || active >= docs.length ? null : docs[active];
 
   @override
-  void dispose() {
-    editor.dispose();
-    search.dispose();
-    focus.dispose();
-    super.dispose();
+  void dispose() { editor.dispose(); terminalInput.dispose(); super.dispose(); }
+
+  String language(String name) {
+    switch (name.split('.').last.toLowerCase()) {
+      case 'html': case 'htm': return 'html';
+      case 'css': return 'css';
+      case 'js': return 'javascript';
+      case 'ts': return 'typescript';
+      case 'dart': return 'dart';
+      case 'py': return 'python';
+      case 'cpp': case 'cc': case 'h': case 'hpp': return 'cpp';
+      case 'java': return 'java';
+      default: return 'txt';
+    }
   }
 
-  void openDocument(Document doc) {
-    final old = docs.indexWhere((d) => d.path != null && d.path == doc.path);
-    setState(() {
-      if (old >= 0) { active = old; } else { docs.add(doc); active = docs.length - 1; }
-      editor.text = current!.content;
-      status = 'Opened ' + current!.name;
-    });
-  }
+  void toast(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
 
-  void newDocument() {
-    openDocument(Document('untitled-' + (untitled++).toString() + '.txt', '',
-      dirty: true));
-    focus.requestFocus();
-  }
-
-  Future<void> openFile() async {
+  Future<void> openProject() async {
     try {
-      final file = await FilePicker.pickFile(type: FileType.any);
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      openDocument(Document(file.name,
-        utf8.decode(bytes, allowMalformed: true), path: file.path));
-    } on PlatformException catch (e) {
-      setState(() => status = 'Open failed: ' + (e.message ?? e.code));
-    } catch (e) { setState(() => status = 'Open failed: ' + e.toString()); }
+      final path = await FilePicker.getDirectoryPath(dialogTitle: 'Choose project folder');
+      if (path == null) return;
+      setState(() { root = Directory(path); docs.clear(); active = -1; editor.clear(); status = 'Project opened'; });
+    } catch (e) { toast('Folder access failed: $e'); }
   }
 
-  Future<void> exportFile() async {
-    if (current == null) { setState(() => status = 'Open or create a file first'); return; }
+  Future<void> openFile(File file) async {
     try {
-      final bytes = Uint8List.fromList(utf8.encode(editor.text));
-      final path = await FilePicker.saveFile(
-        dialogTitle: 'Export document',
-        fileName: current!.name,
-        bytes: bytes,
-      );
-      if (path == null) { setState(() => status = 'Export cancelled'); return; }
+      final value = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+      final found = docs.indexWhere((d) => d.path == file.path);
       setState(() {
-        current!.content = editor.text;
-        current!.dirty = false;
-        status = 'Exported ' + current!.name;
+        if (found >= 0) { active = found; docs[found].text = value; }
+        else { docs.add(Doc(file.uri.pathSegments.last, value, path: file.path)); active = docs.length - 1; }
+        editor.language = language(file.path);
+        editor.text = current!.text;
+        status = 'Opened ' + current!.name;
       });
-    } on PlatformException catch (e) {
-      setState(() => status = 'Save failed: ' + (e.message ?? e.code));
-    } catch (e) { setState(() => status = 'Save failed: ' + e.toString()); }
+    } catch (e) { toast('Could not open file: $e'); }
   }
 
-  void selectTab(int index) {
-    setState(() { active = index; editor.text = docs[index].content; status = docs[index].name; });
+  void selectDoc(int index) {
+    setState(() { active = index; editor.language = language(current!.name); editor.text = current!.text; showSuggestions = false; });
   }
 
-  void closeTab(int index) {
+  void closeDoc(int index) {
     setState(() {
       docs.removeAt(index);
       if (docs.isEmpty) { active = -1; editor.clear(); }
       else {
         if (active > index) active--;
         if (active >= docs.length) active = docs.length - 1;
-        editor.text = docs[active].content;
+        editor.language = language(current!.name);
+        editor.text = current!.text;
       }
     });
   }
 
-  void edit(String value) {
+  Future<void> createItem({required bool folder, Directory? parent}) async {
+    if (root == null) { toast('Open a project folder first'); return; }
+    final input = TextEditingController();
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      backgroundColor: panel, title: Text(folder ? 'New folder' : 'New file'),
+      content: TextField(controller: input, autofocus: true, decoration: InputDecoration(hintText: folder ? 'components' : 'anup.html'),
+        onSubmitted: (v) => Navigator.pop(context, v.trim())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, input.text.trim()), child: const Text('Create')),
+      ],
+    ));
+    input.dispose();
+    if (name == null || name.isEmpty || name.contains('/') || name.contains(r'\') || name == '.' || name == '..') return;
+    final base = parent ?? root!;
+    final path = base.path + Platform.pathSeparator + name;
+    try {
+      if (folder) { await Directory(path).create(); }
+      else {
+        final f = File(path);
+        if (await f.exists()) { toast('That file already exists'); return; }
+        await f.create(recursive: true);
+        await openFile(f);
+      }
+      setState(() => status = 'Created ' + name);
+    } catch (e) { toast('Create failed: $e'); }
+  }
+
+  Future<void> save() async {
     if (current == null) return;
-    current!.content = value;
+    try {
+      if (current!.path != null) {
+        await File(current!.path!).writeAsString(editor.text);
+      } else if (root != null) {
+        final path = root!.path + Platform.pathSeparator + current!.name;
+        final file = File(path);
+        await file.writeAsString(editor.text);
+        final replacement = Doc(current!.name, editor.text, path: path);
+        setState(() { docs[active] = replacement; });
+      } else {
+        final result = await FilePicker.saveFile(fileName: current!.name, bytes: Uint8List.fromList(utf8.encode(editor.text)));
+        if (result == null) return;
+      }
+      setState(() { current!.text = editor.text; current!.dirty = false; status = 'Saved'; });
+    } catch (e) { toast('Save failed: $e'); }
+  }
+
+  void onEdit(String value) {
+    if (current == null) return;
+    current!.text = value;
     current!.dirty = true;
-    setState(() {});
+    final pos = editor.selection.baseOffset.clamp(0, value.length);
+    final before = value.substring(0, pos);
+    final word = RegExp(r'[A-Za-z_][A-Za-z0-9_]*$').stringMatch(before) ?? '';
+    const all = ['class', 'const', 'final', 'function', 'return', 'import', 'async', 'await', 'body', 'button', 'document', 'div', 'html', 'head', 'style', 'script', 'Widget', 'StatefulWidget', 'StatelessWidget', 'print', 'public', 'static', 'void', 'int'];
+    suggestions
+      ..clear()
+      ..addAll(word.length < 2 ? [] : all.where((s) => s.toLowerCase().startsWith(word.toLowerCase()) && s != word).take(5));
+    setState(() => showSuggestions = suggestions.isNotEmpty);
   }
 
-  void findNext() {
-    final q = search.text;
-    if (q.isEmpty) return;
-    final source = editor.text;
-    final start = editor.selection.isValid ? editor.selection.end.clamp(0, source.length).toInt() : 0;
-    var at = source.indexOf(q, start);
-    if (at < 0) at = source.indexOf(q);
-    if (at < 0) { setState(() => status = 'No match found'); return; }
-    editor.selection = TextSelection(baseOffset: at, extentOffset: at + q.length);
-    focus.requestFocus();
-    setState(() => status = 'Match at character ' + (at + 1).toString());
+  void applySuggestion(String word) {
+    final value = editor.text;
+    final pos = editor.selection.baseOffset.clamp(0, value.length);
+    final before = value.substring(0, pos);
+    final typed = RegExp(r'[A-Za-z_][A-Za-z0-9_]*$').stringMatch(before) ?? '';
+    final start = pos - typed.length;
+    editor.value = TextEditingValue(text: value.replaceRange(start, pos, word),
+      selection: TextSelection.collapsed(offset: start + word.length));
+    onEdit(editor.text);
   }
 
-  int get lineCount => editor.text.isEmpty ? 1 : '\n'.allMatches(editor.text).length + 1;
+  Future<void> runHtml() async {
+    if (current == null || !['html', 'htm'].contains(current!.ext)) {
+      toast('HTML preview works with .html files. Other languages need their own runtime.');
+      return;
+    }
+    final web = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.white)
+      ..loadHtmlString(editor.text);
+    if (!mounted) return;
+    showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: panel,
+      builder: (context) => SizedBox(height: MediaQuery.of(context).size.height * .85,
+        child: Column(children: [
+          ListTile(title: const Text('HTML Preview'), trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context))),
+          Expanded(child: WebViewWidget(controller: web)),
+        ])));
+  }
+
+  Future<void> itemMenu(FileSystemEntity entity, Directory parent) async {
+    final action = await showModalBottomSheet<String>(context: context, backgroundColor: panel,
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.note_add), title: const Text('New file here'), onTap: () => Navigator.pop(context, 'file')),
+        ListTile(leading: const Icon(Icons.create_new_folder), title: const Text('New folder here'), onTap: () => Navigator.pop(context, 'folder')),
+        ListTile(leading: const Icon(Icons.drive_file_rename_outline), title: const Text('Rename'), onTap: () => Navigator.pop(context, 'rename')),
+        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.redAccent), title: const Text('Delete'), onTap: () => Navigator.pop(context, 'delete')),
+      ])));
+    if (action == 'file') return createItem(folder: false, parent: entity is Directory ? entity : parent);
+    if (action == 'folder') return createItem(folder: true, parent: entity is Directory ? entity : parent);
+    if (action == 'rename') return renameItem(entity);
+    if (action == 'delete') return deleteItem(entity);
+  }
+
+  Future<void> renameItem(FileSystemEntity entity) async {
+    final old = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    final input = TextEditingController(text: old);
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      backgroundColor: panel, title: const Text('Rename'), content: TextField(controller: input, autofocus: true),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, input.text.trim()), child: const Text('Rename')),
+      ]));
+    input.dispose();
+    if (name == null || name.isEmpty || name.contains('/') || name.contains(r'\')) return;
+    try {
+      await entity.rename(entity.parent.path + Platform.pathSeparator + name);
+      setState(() => status = 'Renamed');
+    } catch (e) { toast('Rename failed: $e'); }
+  }
+
+  Future<void> deleteItem(FileSystemEntity entity) async {
+    final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      backgroundColor: panel, title: const Text('Delete item?'),
+      content: Text('Delete ' + entity.uri.pathSegments.last + '?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+      ]));
+    if (yes != true) return;
+    try {
+      await entity.delete(recursive: entity is Directory);
+      setState(() {
+        docs.removeWhere((d) => d.path == entity.path || (entity is Directory && (d.path ?? '').startsWith(entity.path + Platform.pathSeparator)));
+        if (docs.isEmpty) { active = -1; editor.clear(); }
+        else if (active >= docs.length) { active = docs.length - 1; editor.text = current!.text; }
+        status = 'Deleted';
+      });
+    } catch (e) { toast('Delete failed: $e'); }
+  }
+
+  String treeText(Directory dir, int depth) {
+    if (depth > 2) return '';
+    final entries = dir.listSync()..sort((a, b) => a.path.compareTo(b.path));
+    final lines = <String>[];
+    for (final e in entries) {
+      final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      lines.add(('  ' * depth) + name + (e is Directory ? '/' : ''));
+      if (e is Directory) lines.add(treeText(e, depth + 1));
+    }
+    return lines.where((s) => s.isNotEmpty).join('\n');
+  }
+
+  void runCommand(String input) {
+    final cmd = input.trim();
+    if (cmd.isEmpty) return;
+    final parts = cmd.split(RegExp(r'\s+'));
+    final op = parts.first.toLowerCase();
+    final arg = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+    String out;
+    try {
+      switch (op) {
+        case 'help': out = 'Commands: pwd, ls, tree, cat <file>, echo <text>, clear, help\nThis is a project console, not an unrestricted system shell.'; break;
+        case 'pwd': out = root?.path ?? 'No project opened'; break;
+        case 'ls': out = root == null ? 'No project opened' : root!.listSync().map((e) => e.uri.pathSegments.last + (e is Directory ? '/' : '')).join('\n'); break;
+        case 'tree': out = root == null ? 'No project opened' : treeText(root!, 0); break;
+        case 'cat':
+          if (root == null || arg.isEmpty) { out = 'Usage: cat <file>'; break; }
+          final f = File(root!.path + Platform.pathSeparator + arg);
+          out = !f.path.startsWith(root!.path) || !f.existsSync() ? 'File not found' : f.readAsStringSync();
+          break;
+        case 'echo': out = arg; break;
+        case 'clear': setState(() => terminalLines.clear()); return;
+        default: out = 'Unknown command. Type help.';
+      }
+    } catch (e) { out = 'Error: $e'; }
+    setState(() { terminalLines.add('> ' + cmd); terminalLines.add(out); if (terminalLines.length > 80) terminalLines.removeRange(0, terminalLines.length - 80); });
+  }
+
+  Future<void> extensions() async {
+    const packs = ['HTML & CSS', 'Dart Basics', 'JavaScript Basics', 'Python Pack', 'C++ Pack', 'Java Pack', 'Minimal Dark Theme'];
+    await showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: panel,
+      builder: (context) => StatefulBuilder(builder: (context, setSheet) => SizedBox(height: MediaQuery.of(context).size.height * .7,
+        child: Column(children: [
+          const ListTile(title: Text('Extension Manager'), subtitle: Text('Built-in language and theme packs')),
+          const Divider(color: edge),
+          Expanded(child: ListView(children: packs.map((p) => SwitchListTile(
+            value: installed.contains(p), title: Text(p, style: const TextStyle(fontSize: 13)),
+            subtitle: const Text('Enables editor language support and suggestions', style: TextStyle(fontSize: 10, color: muted)),
+            onChanged: (v) => setSheet(() { if (v) { installed.add(p); } else { installed.remove(p); } }),
+          )).toList())),
+          Padding(padding: const EdgeInsets.all(12), child: Text(installed.length.toString() + ' packs enabled', style: const TextStyle(color: muted))),
+        ]))));
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: explorer(),
     body: SafeArea(child: Column(children: [
       topBar(),
-      workspaceBar(),
-      if (searching) searchBar(),
-      Expanded(child: current == null ? welcome() : editorView()),
+      Expanded(child: Row(children: [
+        if (explorer) SizedBox(width: 166, child: explorerPanel()),
+        Expanded(child: Column(children: [
+          if (current != null) tabBar(),
+          Expanded(child: current == null ? welcome() : editorPane()),
+          if (terminal) terminalPanel(),
+        ])),
+      ])),
       statusBar(),
     ])),
   );
 
-  Widget topBar() => Container(
-    height: 58, padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: const BoxDecoration(color: panel,
-      border: Border(bottom: BorderSide(color: line))),
+  Widget action(IconData icon, String tip, VoidCallback fn) => IconButton(
+    tooltip: tip, onPressed: fn, visualDensity: VisualDensity.compact,
+    icon: Icon(icon, size: 18, color: muted));
+
+  Widget topBar() => Container(height: 49, color: panel,
+    padding: const EdgeInsets.symmetric(horizontal: 3),
     child: Row(children: [
-      Builder(builder: (context) => IconButton(
-        tooltip: 'Explorer', onPressed: () => Scaffold.of(context).openDrawer(),
-        icon: const Icon(Icons.menu_rounded, color: muted))),
-      const SizedBox(width: 4),
-      const Text('VS', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
-        letterSpacing: -1.5, color: Colors.white)),
-      const Text('xxoid', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
-        letterSpacing: -1.2, color: accent)),
+      action(Icons.view_sidebar_outlined, 'Hide/show explorer', () => setState(() => explorer = !explorer)),
+      const Text('VSxxoid', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: blue)),
       const Spacer(),
-      iconAction(Icons.search_rounded, 'Find', () {
-        setState(() => searching = !searching); search.clear();
-      }),
-      iconAction(Icons.add_rounded, 'New file', newDocument),
-      iconAction(Icons.save_outlined, 'Export', exportFile),
-    ]),
-  );
+      action(Icons.folder_open, 'Open project', openProject),
+      action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
+      action(Icons.terminal, 'Console', () => setState(() => terminal = !terminal)),
+      action(Icons.extension_outlined, 'Extensions', extensions),
+      action(Icons.play_arrow, 'Run HTML', runHtml),
+      action(Icons.save_outlined, 'Save', save),
+    ]));
 
-  Widget iconAction(IconData icon, String tip, VoidCallback action) => IconButton(
-    tooltip: tip, onPressed: action, visualDensity: VisualDensity.compact,
-    icon: Icon(icon, color: muted, size: 21));
+  Widget explorerPanel() => Container(color: panel,
+    decoration: const BoxDecoration(border: Border(right: BorderSide(color: edge))),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(8, 10, 2, 5), child: Row(children: [
+        const Expanded(child: Text('EXPLORER', style: TextStyle(fontSize: 9, letterSpacing: 1.2, color: muted))),
+        action(Icons.create_new_folder_outlined, 'New folder', () => createItem(folder: true)),
+        action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
+      ])),
+      if (root == null) Expanded(child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.folder_open, color: muted, size: 28),
+        const SizedBox(height: 7),
+        const Text('No project', style: TextStyle(fontSize: 10, color: muted)),
+        TextButton(onPressed: openProject, child: const Text('Open folder', style: TextStyle(fontSize: 10))),
+      ])))
+      else ...[
+        Padding(padding: const EdgeInsets.all(8), child: Text(root!.path.split(Platform.pathSeparator).last.toUpperCase(),
+          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
+        Expanded(child: FileTree(directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
+      ],
+      const Divider(height: 1, color: edge),
+      const Padding(padding: EdgeInsets.all(8), child: Text('OPEN EDITORS', style: TextStyle(fontSize: 9, color: muted))),
+      ...docs.asMap().entries.map((e) => InkWell(onTap: () => selectDoc(e.key),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), child: Row(children: [
+          const Icon(Icons.code, size: 12, color: blue), const SizedBox(width: 5),
+          Expanded(child: Text(e.value.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10))),
+          if (e.value.dirty) const Icon(Icons.circle, size: 5, color: blue),
+        ])))),
+    ]));
 
-  Widget workspaceBar() => Container(
-    height: 39, padding: const EdgeInsets.symmetric(horizontal: 16),
-    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: line))),
-    child: Row(children: [
-      const Icon(Icons.folder_open_outlined, size: 15, color: muted),
-      const SizedBox(width: 9),
-      const Text('WORKSPACE', style: TextStyle(color: muted, fontSize: 10,
-        fontWeight: FontWeight.w700, letterSpacing: 1.5)),
-      const Spacer(),
-      Text(docs.length.toString() + ' OPEN',
-        style: const TextStyle(color: Color(0xFF657080), fontSize: 9)),
-    ]),
-  );
-
-  Widget searchBar() => Container(
-    color: panel, padding: const EdgeInsets.fromLTRB(12, 5, 8, 5),
-    child: Row(children: [
-      const Icon(Icons.manage_search, color: muted, size: 19),
-      const SizedBox(width: 8),
-      Expanded(child: TextField(controller: search, onSubmitted: (_) => findNext(),
-        style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
-        decoration: const InputDecoration(hintText: 'Find in current file',
-          isDense: true, border: InputBorder.none))),
-      IconButton(onPressed: findNext,
-        icon: const Icon(Icons.arrow_downward, size: 18, color: accent)),
-      IconButton(onPressed: () => setState(() => searching = false),
-        icon: const Icon(Icons.close, size: 18, color: muted)),
-    ]),
-  );
-
-  Widget welcome() => Center(child: SingleChildScrollView(
-    padding: const EdgeInsets.all(28),
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Container(width: 72, height: 72,
-        decoration: BoxDecoration(color: const Color(0xFF202630),
-          borderRadius: BorderRadius.circular(20), border: Border.all(color: line)),
-        child: const Icon(Icons.terminal_rounded, size: 34, color: accent)),
-      const SizedBox(height: 25),
-      const Text('A quieter place to build.', textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.7)),
-      const SizedBox(height: 9),
-      const Text('Open a source file or start with a blank document.',
-        textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: muted, height: 1.5)),
-      const SizedBox(height: 27),
-      welcomeButton(Icons.folder_open_outlined, 'Open a file', openFile, true),
-      const SizedBox(height: 10),
-      welcomeButton(Icons.note_add_outlined, 'Create new file', newDocument),
-      const SizedBox(height: 38),
-      const Text('VSXXOID  /  ANDROID EDITION',
-        style: TextStyle(color: Color(0xFF586170), fontSize: 9, letterSpacing: 2)),
-    ]),
-  ));
-
-  Widget welcomeButton(IconData icon, String label, VoidCallback action, [bool primary = false]) =>
-    SizedBox(width: 220, height: 46, child: OutlinedButton.icon(
-      onPressed: action, icon: Icon(icon, size: 17), label: Text(label),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: primary ? accent : const Color(0xFFCFD5DF),
-        backgroundColor: primary ? const Color(0xFF1B293D) : panel,
-        side: BorderSide(color: primary ? const Color(0xFF344C6D) : line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-    ));
-
-  Widget editorView() {
-    final doc = current!;
-    return Column(children: [
-      Container(height: 43, color: panel,
-        child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          scrollDirection: Axis.horizontal, itemCount: docs.length,
-          separatorBuilder: (_, __) => const VerticalDivider(width: 1, color: line),
-          itemBuilder: (context, i) {
-            final item = docs[i];
-            final selected = i == active;
-            return InkWell(onTap: () => selectTab(i),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(color: selected ? bg : Colors.transparent,
-                  border: Border(top: BorderSide(
-                    color: selected ? accent : Colors.transparent, width: 2))),
-                child: Row(children: [
-                  Icon(fileIcon(item.name), size: 14, color: selected ? accent : muted),
-                  const SizedBox(width: 7),
-                  Text(item.name, style: TextStyle(fontSize: 11,
-                    color: selected ? const Color(0xFFE0E5ED) : muted)),
-                  if (item.dirty) const Padding(padding: EdgeInsets.only(left: 5),
-                    child: Icon(Icons.circle, size: 6, color: accent)),
-                  const SizedBox(width: 7),
-                  GestureDetector(onTap: () => closeTab(i),
-                    child: const Icon(Icons.close, size: 13, color: muted)),
-                ]),
-              ),
-            );
-          },
-        ),
-      ),
-      Expanded(child: Container(color: bg,
-        padding: const EdgeInsets.only(top: 13, right: 12, bottom: 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 42,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(lineCount, (i) {
-                return SizedBox(
-                  height: 21,
-                  child: Text(
-                    (i + 1).toString(),
-                    style: const TextStyle(
-                      color: Color(0xFF566070),
-                      fontSize: 11,
-                      height: 1.9,
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: TextField(
-            key: ValueKey(doc.name + active.toString()),
-            controller: editor, focusNode: focus, onChanged: edit,
-            expands: true, maxLines: null, minLines: null,
-            keyboardType: TextInputType.multiline,
-            textAlignVertical: TextAlignVertical.top,
-            autocorrect: false, enableSuggestions: false,
-            style: const TextStyle(color: Color(0xFFD7DDE7), fontSize: 13,
-              height: 1.62, fontFamily: 'monospace'),
-            cursorColor: accent,
-            decoration: const InputDecoration(border: InputBorder.none,
-              isCollapsed: true, contentPadding: EdgeInsets.zero),
-          )),
-        ]),
-      )),
-    ]);
-  }
-
-  IconData fileIcon(String name) {
-    final n = name.toLowerCase();
-    if (n.endsWith('.dart')) return Icons.flutter_dash;
-    if (n.endsWith('.py') || n.endsWith('.json')) return Icons.data_object;
-    if (n.endsWith('.html') || n.endsWith('.css')) return Icons.language;
-    return Icons.description_outlined;
-  }
-
-  Widget explorer() => Drawer(backgroundColor: panel,
-    child: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 18),
-        child: Text('EXPLORER', style: TextStyle(color: muted, fontSize: 11,
-          fontWeight: FontWeight.w700, letterSpacing: 1.7))),
-      const Divider(color: line, height: 1),
-      Padding(padding: const EdgeInsets.fromLTRB(18, 18, 12, 8),
-        child: Row(children: [
-          const Expanded(child: Text('OPEN EDITORS',
-            style: TextStyle(color: muted, fontSize: 10, letterSpacing: 1.2))),
-          IconButton(tooltip: 'Open file', onPressed: () {
-            Navigator.pop(context); openFile();
-          }, icon: const Icon(Icons.note_add_outlined, size: 18)),
-        ])),
-      Expanded(child: docs.isEmpty
-        ? const Center(child: Text('No open files', style: TextStyle(color: muted, fontSize: 12)))
-        : ListView.builder(itemCount: docs.length, itemBuilder: (context, i) {
-            final d = docs[i];
-            return ListTile(dense: true, selected: i == active,
-              selectedTileColor: const Color(0xFF222C3A),
-              leading: Icon(fileIcon(d.name), size: 17, color: accent),
-              title: Text(d.name, style: const TextStyle(fontSize: 12),
-                overflow: TextOverflow.ellipsis),
-              trailing: d.dirty ? const Icon(Icons.circle, size: 6, color: accent) : null,
-              onTap: () {
-                selectTab(i);
-                Navigator.pop(context);
-              },
-            );
-          })),
-      const Divider(color: line, height: 1),
-      const Padding(padding: EdgeInsets.all(18),
-        child: Text('VSxxoid · Android\nA small workspace, built for focus.',
-          style: TextStyle(color: Color(0xFF687282), fontSize: 10, height: 1.8))),
+  Widget welcome() => Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+    mainAxisAlignment: MainAxisAlignment.center, children: [
+      const Icon(Icons.code, size: 48, color: blue),
+      const SizedBox(height: 14),
+      const Text('Open a project folder', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 7),
+      const Text('Your files will appear in the explorer.', style: TextStyle(fontSize: 11, color: muted)),
+      const SizedBox(height: 16),
+      FilledButton.icon(onPressed: openProject, icon: const Icon(Icons.folder_open), label: const Text('Open folder')),
     ])));
 
-  Widget statusBar() => Container(height: 27,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    color: const Color(0xFF26364B),
-    child: Row(children: [
-      const Icon(Icons.code_rounded, size: 13, color: Colors.white),
-      const SizedBox(width: 7),
-      Expanded(child: Text(status, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Color(0xFFDCE7F6), fontSize: 10))),
-      if (current != null) ...[
-        Text(current!.type, style: const TextStyle(
-          color: Color(0xFFDCE7F6), fontSize: 9, letterSpacing: 0.7)),
-        const SizedBox(width: 12),
-      ],
-      const Icon(Icons.circle, size: 6, color: Color(0xFF9BC9A5)),
+  Widget tabBar() => SizedBox(height: 36, child: Container(color: panel,
+    child: ListView(scrollDirection: Axis.horizontal, children: docs.asMap().entries.map((e) =>
+      InkWell(onTap: () => selectDoc(e.key), child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(color: e.key == active ? bg : panel,
+          border: Border(top: BorderSide(color: e.key == active ? blue : Colors.transparent, width: 2), right: const BorderSide(color: edge))),
+        child: Row(children: [
+          const Icon(Icons.description_outlined, size: 12, color: blue),
+          const SizedBox(width: 4),
+          Text(e.value.name, style: const TextStyle(fontSize: 10)),
+          if (e.value.dirty) const Icon(Icons.circle, size: 5, color: blue),
+          GestureDetector(onTap: () => closeDoc(e.key), child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.close, size: 11, color: muted))),
+        ]),
+      ))).toList())));
+
+  Widget editorPane() => Column(children: [
+    if (showSuggestions) SizedBox(height: 33, child: Container(color: const Color(0xFF202B3A),
+      child: ListView(scrollDirection: Axis.horizontal, children: suggestions.map((s) =>
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          child: ActionChip(label: Text(s, style: const TextStyle(fontSize: 10)), onPressed: () => applySuggestion(s),
+            visualDensity: VisualDensity.compact))).toList()))),
+    Expanded(child: Row(children: [
+      SizedBox(width: 30, child: ValueListenableBuilder<TextEditingValue>(valueListenable: editor,
+        builder: (context, value, _) => SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.end,
+          children: List.generate('\n'.allMatches(value.text).length + 1, (i) =>
+            SizedBox(height: 21, child: Text((i + 1).toString(), style: const TextStyle(fontSize: 9, color: Color(0xFF586577))))))))),
+      Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(7, 10, 7, 6),
+        child: TextField(controller: editor, onChanged: onEdit, expands: true, maxLines: null, minLines: null,
+          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
+          textAlignVertical: TextAlignVertical.top, cursorColor: blue,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.6),
+          decoration: const InputDecoration(border: InputBorder.none, isCollapsed: true)))),
+    ])),
+  ]);
+
+  Widget terminalPanel() => Container(height: terminalLarge ? 270 : 165,
+    decoration: const BoxDecoration(color: Color(0xFF141922), border: Border(top: BorderSide(color: edge))),
+    child: Column(children: [
+      Row(children: [
+        const Padding(padding: EdgeInsets.only(left: 9), child: Text('PROJECT CONSOLE', style: TextStyle(fontSize: 9, color: muted))),
+        const Spacer(),
+        action(Icons.expand, 'Resize console', () => setState(() => terminalLarge = !terminalLarge)),
+        action(Icons.delete_sweep_outlined, 'Clear console', () => setState(() => terminalLines.clear())),
+        action(Icons.close, 'Hide console', () => setState(() => terminal = false)),
+      ]),
+      Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 9),
+        children: terminalLines.map((s) => Padding(padding: const EdgeInsets.symmetric(vertical: 2),
+          child: SelectableText(s, style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Color(0xFFD1DAE7))))).toList())),
+      Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 5), child: Row(children: [
+        const Text('› ', style: TextStyle(color: blue)),
+        Expanded(child: TextField(controller: terminalInput, onSubmitted: (s) { runCommand(s); terminalInput.clear(); },
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
+          decoration: const InputDecoration(hintText: 'Type help...', border: InputBorder.none, isDense: true))),
+        IconButton(onPressed: () { runCommand(terminalInput.text); terminalInput.clear(); },
+          icon: const Icon(Icons.arrow_upward, size: 15, color: blue)),
+      ])),
+    ]));
+
+  Widget statusBar() => Container(height: 23, color: const Color(0xFF26384F),
+    padding: const EdgeInsets.symmetric(horizontal: 8), child: Row(children: [
+      const Icon(Icons.code, size: 11, color: Colors.white),
       const SizedBox(width: 5),
-      const Text('LOCAL', style: TextStyle(
-        color: Color(0xFFDCE7F6), fontSize: 9, letterSpacing: 0.8)),
-    ]),
-  );
+      Expanded(child: Text(status, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.white))),
+      if (current != null) Text(current!.ext.toUpperCase(), style: const TextStyle(fontSize: 9, color: Colors.white)),
+      const SizedBox(width: 7),
+      const Text('UTF-8', style: TextStyle(fontSize: 9, color: Colors.white)),
+    ]));
+}
+
+class FileTree extends StatefulWidget {
+  const FileTree({super.key, required this.directory, required this.depth, required this.onOpen, required this.onMenu});
+  final Directory directory;
+  final int depth;
+  final Future<void> Function(File file) onOpen;
+  final Future<void> Function(FileSystemEntity entity, Directory parent) onMenu;
+  @override
+  State<FileTree> createState() => _FileTreeState();
+}
+
+class _FileTreeState extends State<FileTree> {
+  bool expanded = true;
+  List<FileSystemEntity> entries = [];
+  @override
+  void initState() { super.initState(); load(); }
+  @override
+  void didUpdateWidget(covariant FileTree oldWidget) { super.didUpdateWidget(oldWidget); if (oldWidget.directory.path != widget.directory.path) load(); }
+  void load() {
+    try {
+      entries = widget.directory.listSync(followLinks: false)
+        ..sort((a, b) {
+          final ad = a is Directory ? 0 : 1;
+          final bd = b is Directory ? 0 : 1;
+          return ad != bd ? ad.compareTo(bd) : a.path.toLowerCase().compareTo(b.path.toLowerCase());
+        });
+    } catch (_) { entries = []; }
+  }
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: entries.map((entity) {
+    final folder = entity is Directory;
+    final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GestureDetector(onLongPress: () => widget.onMenu(entity, widget.directory),
+        child: InkWell(onTap: () {
+          if (folder) { setState(() => expanded = !expanded); }
+          else { widget.onOpen(File(entity.path)); }
+        }, child: Padding(padding: EdgeInsets.only(left: 5 + widget.depth * 8, top: 7, bottom: 7, right: 3),
+          child: Row(children: [
+            Icon(folder ? (expanded ? Icons.keyboard_arrow_down : Icons.chevron_right) : Icons.circle,
+              size: folder ? 14 : 5, color: folder ? muted : blue),
+            const SizedBox(width: 4),
+            Icon(folder ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
+              size: 12, color: folder ? const Color(0xFFD7B879) : muted),
+            const SizedBox(width: 4),
+            Expanded(child: Text(name, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: Color(0xFFD4DBE5)))),
+          ])))),
+      if (folder && expanded && widget.depth < 3)
+        FileTree(directory: entity, depth: widget.depth + 1, onOpen: widget.onOpen, onMenu: widget.onMenu),
+    ]);
+  }).toList());
 }
