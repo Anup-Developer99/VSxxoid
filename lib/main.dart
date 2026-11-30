@@ -222,7 +222,7 @@ class _IDEHomeState extends State<IDEHome> {
     if (current == null) return;
     current!.text = value;
     current!.dirty = true;
-    final pos = editor.selection.baseOffset.clamp(0, value.length);
+    final pos = editor.selection.baseOffset.clamp(0, value.length).toInt();
     final before = value.substring(0, pos);
     final word = RegExp(r'[A-Za-z_][A-Za-z0-9_]*$').stringMatch(before) ?? '';
     const all = ['class', 'const', 'final', 'function', 'return', 'import', 'async', 'await', 'body', 'button', 'document', 'div', 'html', 'head', 'style', 'script', 'Widget', 'StatefulWidget', 'StatelessWidget', 'print', 'public', 'static', 'void', 'int'];
@@ -391,7 +391,24 @@ class _IDEHomeState extends State<IDEHome> {
     padding: const EdgeInsets.symmetric(horizontal: 3),
     child: Row(children: [
       action(Icons.view_sidebar_outlined, 'Hide/show explorer', () => setState(() => explorer = !explorer)),
-      const Text('VSxxoid', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: blue)),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 27, height: 27,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color(0xFF75B5FF), Color(0xFF315EDB)],
+            ),
+            boxShadow: const [BoxShadow(color: Color(0x443F82F6), blurRadius: 9, offset: Offset(0, 2))],
+          ),
+          child: const Center(child: Text('</>', style: TextStyle(
+            color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: -1,
+          ))),
+        ),
+        const SizedBox(width: 7),
+        const Text('VSxxoid', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: blue, letterSpacing: .2)),
+      ]),
       const Spacer(),
       action(Icons.folder_open, 'Open project', openProject),
       action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
