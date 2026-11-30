@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -346,7 +345,11 @@ class _WorkspaceState extends State<Workspace> {
               title: Text(d.name, style: const TextStyle(fontSize: 12),
                 overflow: TextOverflow.ellipsis),
               trailing: d.dirty ? const Icon(Icons.circle, size: 6, color: accent) : null,
-              onTap: () { selectTab(i); Navigator.pop(context); });
+              onTap: () {
+                selectTab(i);
+                Navigator.pop(context);
+              },
+            );
           })),
       const Divider(color: line, height: 1),
       const Padding(padding: EdgeInsets.all(18),
