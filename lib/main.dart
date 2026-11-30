@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
+import 'package:saf/saf.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -39,9 +39,10 @@ class VSxxoidApp extends StatelessWidget {
 }
 
 class Doc {
-  Doc(this.name, this.text, {this.path, this.dirty = false});
+  Doc(this.name, this.text, {this.path, this.parentUri, this.dirty = false});
   final String name;
   final String? path;
+  final String? parentUri;
   String text;
   bool dirty;
   String get ext => name.contains('.') ? name.split('.').last.toLowerCase() : 'txt';
@@ -97,7 +98,8 @@ class IDEHome extends StatefulWidget {
 }
 
 class _IDEHomeState extends State<IDEHome> {
-  Directory? root;
+  SafDocumentFile? root;
+  final saf = Saf();
   final docs = <Doc>[];
   final editor = SyntaxController();
   final terminalInput = TextEditingController();
@@ -137,20 +139,20 @@ class _IDEHomeState extends State<IDEHome> {
 
   Future<void> openProject() async {
     try {
-      final path = await FilePicker.getDirectoryPath(dialogTitle: 'Choose project folder');
-      if (path == null) return;
-      setState(() { root = Directory(path); docs.clear(); active = -1; editor.clear(); status = 'Project opened'; });
+      final directory = await saf.pickDirectory(writePermission: true, persistablePermission: true);
+      if (directory == null) return;
+      setState(() { root = directory; docs.clear(); active = -1; editor.clear(); treeRevision++; status = 'Project opened: ${directory.name}'; });
     } catch (e) { toast('Folder access failed: $e'); }
   }
 
-  Future<void> openFile(File file) async {
+  Future<void> openFile(SafDocumentFile file, String parentUri) async {
     try {
-      final value = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-      final found = docs.indexWhere((d) => d.path == file.path);
+      final value = utf8.decode(await saf.readFileBytes(file.uri), allowMalformed: true);
+      final found = docs.indexWhere((d) => d.path == file.uri);
       setState(() {
         if (found >= 0) { active = found; docs[found].text = value; }
-        else { docs.add(Doc(file.uri.pathSegments.last, value, path: file.path)); active = docs.length - 1; }
-        editor.language = language(file.path);
+        else { docs.add(Doc(file.name, value, path: file.uri, parentUri: parentUri)); active = docs.length - 1; }
+        editor.language = language(file.name);
         editor.text = current!.text;
         status = 'Opened ${current!.name}';
       });
@@ -174,7 +176,7 @@ class _IDEHomeState extends State<IDEHome> {
     });
   }
 
-  Future<void> createItem({required bool folder, Directory? parent}) async {
+  Future<void> createItem({required bool folder, SafDocumentFile? parent}) async {
     if (root == null) { toast('Open a project folder first'); return; }
     final input = TextEditingController();
     final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
@@ -189,14 +191,12 @@ class _IDEHomeState extends State<IDEHome> {
     input.dispose();
     if (name == null || name.isEmpty || name.contains('/') || name.contains(r'\') || name == '.' || name == '..') return;
     final base = parent ?? root!;
-    final path = base.path + Platform.pathSeparator + name;
     try {
-      if (folder) { await Directory(path).create(); }
-      else {
-        final f = File(path);
-        if (await f.exists()) { toast('That file already exists'); return; }
-        await f.create(recursive: true);
-        await openFile(f);
+      if (folder) {
+        await saf.mkdirp(base.uri, [name]);
+      } else {
+        final created = await saf.writeFileBytes(base.uri, name, mimeFor(name), Uint8List(0));
+        await openFile(created, base.uri);
       }
       setState(() { treeRevision++; status = 'Created $name'; });
     } catch (e) { toast('Create failed: $e'); }
@@ -205,18 +205,9 @@ class _IDEHomeState extends State<IDEHome> {
   Future<void> save() async {
     if (current == null) return;
     try {
-      if (current!.path != null) {
-        await File(current!.path!).writeAsString(editor.text);
-      } else if (root != null) {
-        final path = root!.path + Platform.pathSeparator + current!.name;
-        final file = File(path);
-        await file.writeAsString(editor.text);
-        final replacement = Doc(current!.name, editor.text, path: path);
-        setState(() { docs[active] = replacement; });
-      } else {
-        final result = await FilePicker.saveFile(fileName: current!.name, bytes: Uint8List.fromList(utf8.encode(editor.text)));
-        if (result == null) return;
-      }
+      final parentUri = current!.parentUri ?? root?.uri;
+      if (parentUri == null) { toast('Open a project folder before saving.'); return; }
+      await saf.writeFileBytes(parentUri, current!.name, mimeFor(current!.name), Uint8List.fromList(utf8.encode(editor.text)), overwrite: true);
       setState(() { current!.text = editor.text; current!.dirty = false; status = 'Saved'; });
     } catch (e) { toast('Save failed: $e'); }
   }
@@ -361,7 +352,7 @@ class _IDEHomeState extends State<IDEHome> {
         ])));
   }
 
-  Future<void> itemMenu(FileSystemEntity entity, Directory parent) async {
+  Future<void> itemMenu(SafDocumentFile entity, SafDocumentFile parent) async {
     final action = await showModalBottomSheet<String>(context: context, backgroundColor: panel,
       builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.note_add), title: const Text('New file here'), onTap: () => Navigator.pop(context, 'file')),
@@ -369,14 +360,14 @@ class _IDEHomeState extends State<IDEHome> {
         ListTile(leading: const Icon(Icons.drive_file_rename_outline), title: const Text('Rename'), onTap: () => Navigator.pop(context, 'rename')),
         ListTile(leading: const Icon(Icons.delete_outline, color: Colors.redAccent), title: const Text('Delete'), onTap: () => Navigator.pop(context, 'delete')),
       ])));
-    if (action == 'file') return createItem(folder: false, parent: entity is Directory ? entity : parent);
-    if (action == 'folder') return createItem(folder: true, parent: entity is Directory ? entity : parent);
+    if (action == 'file') return createItem(folder: false, parent: entity.isDir ? entity : parent);
+    if (action == 'folder') return createItem(folder: true, parent: entity.isDir ? entity : parent);
     if (action == 'rename') return renameItem(entity);
     if (action == 'delete') return deleteItem(entity);
   }
 
-  Future<void> renameItem(FileSystemEntity entity) async {
-    final old = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+  Future<void> renameItem(SafDocumentFile entity) async {
+    final old = entity.name;
     final input = TextEditingController(text: old);
     final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
       backgroundColor: panel, title: const Text('Rename'), content: TextField(controller: input, autofocus: true),
@@ -387,24 +378,24 @@ class _IDEHomeState extends State<IDEHome> {
     input.dispose();
     if (name == null || name.isEmpty || name.contains('/') || name.contains(r'\')) return;
     try {
-      await entity.rename(entity.parent.path + Platform.pathSeparator + name);
+      await saf.rename(entity.uri, name);
       setState(() { treeRevision++; status = 'Renamed'; });
     } catch (e) { toast('Rename failed: $e'); }
   }
 
-  Future<void> deleteItem(FileSystemEntity entity) async {
+  Future<void> deleteItem(SafDocumentFile entity) async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       backgroundColor: panel, title: const Text('Delete item?'),
-      content: Text('Delete ${entity.uri.pathSegments.last}?'),
+      content: Text('Delete ${entity.name}?'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
       ]));
     if (yes != true) return;
     try {
-      await entity.delete(recursive: entity is Directory);
+      await saf.delete(entity.uri);
       setState(() {
-        docs.removeWhere((d) => d.path == entity.path || (entity is Directory && (d.path ?? '').startsWith(entity.path + Platform.pathSeparator)));
+        docs.removeWhere((d) => d.path == entity.uri);
         if (docs.isEmpty) { active = -1; editor.clear(); }
         else if (active >= docs.length) { active = docs.length - 1; editor.text = current!.text; }
         treeRevision++;
@@ -413,41 +404,43 @@ class _IDEHomeState extends State<IDEHome> {
     } catch (e) { toast('Delete failed: $e'); }
   }
 
-  String treeText(Directory dir, int depth) {
-    if (depth > 2) return '';
-    final entries = dir.listSync()..sort((a, b) => a.path.compareTo(b.path));
-    final lines = <String>[];
-    for (final e in entries) {
-      final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      lines.add(('  ' * depth) + name + (e is Directory ? '/' : ''));
-      if (e is Directory) lines.add(treeText(e, depth + 1));
-    }
-    return lines.where((s) => s.isNotEmpty).join('\n');
-  }
-
-  void runCommand(String input) {
+  Future<void> runCommand(String input) async {
     final cmd = input.trim();
     if (cmd.isEmpty) return;
-    final parts = cmd.split(RegExp(r'\s+'));
+    final parts = cmd.split(RegExp(r'\\s+'));
     final op = parts.first.toLowerCase();
     final arg = parts.length > 1 ? parts.sublist(1).join(' ') : '';
-    String out;
+    var out = '';
     try {
       switch (op) {
-        case 'help': out = 'Commands: pwd, ls, tree, cat <file>, echo <text>, clear, help\nThis is a project console, not an unrestricted system shell.'; break;
-        case 'pwd': out = root?.path ?? 'No project opened'; break;
-        case 'ls': out = root == null ? 'No project opened' : root!.listSync().map((e) => e.uri.pathSegments.last + (e is Directory ? '/' : '')).join('\n'); break;
-        case 'tree': out = root == null ? 'No project opened' : treeText(root!, 0); break;
-        case 'cat':
-          if (root == null || arg.isEmpty) { out = 'Usage: cat <file>'; break; }
-          final f = File(root!.path + Platform.pathSeparator + arg);
-          out = !f.path.startsWith(root!.path) || !f.existsSync() ? 'File not found' : f.readAsStringSync();
+        case 'help':
+          out = 'Commands: pwd, ls, cat <file>, echo <text>, clear, help\\nFile operations use the Android document permission granted for this project.';
           break;
-        case 'echo': out = arg; break;
-        case 'clear': setState(() => terminalLines.clear()); return;
-        default: out = 'Unknown command. Type help.';
+        case 'pwd':
+          out = root?.uri ?? 'No project opened';
+          break;
+        case 'ls':
+          out = root == null ? 'No project opened' : (await saf.list(root!.uri)).map((e) => e.name + (e.isDir ? '/' : '')).join('\\n');
+          break;
+        case 'cat':
+          if (root == null || arg.isEmpty || arg.contains('/') || arg.contains(r'\\')) {
+            out = 'Usage: cat <file name>';
+          } else {
+            final file = await saf.child(root!.uri, [arg]);
+            out = file == null || file.isDir ? 'File not found' : utf8.decode(await saf.readFileBytes(file.uri), allowMalformed: true);
+          }
+          break;
+        case 'echo':
+          out = arg;
+          break;
+        case 'clear':
+          setState(() => terminalLines.clear());
+          return;
+        default:
+          out = 'Unknown command. Type help.';
       }
     } catch (e) { out = 'Error: $e'; }
+    if (!mounted) return;
     setState(() { terminalLines.add('> $cmd'); terminalLines.add(out); if (terminalLines.length > 80) terminalLines.removeRange(0, terminalLines.length - 80); });
   }
 
@@ -536,9 +529,9 @@ class _IDEHomeState extends State<IDEHome> {
         TextButton(onPressed: openProject, child: const Text('Open folder', style: TextStyle(fontSize: 10))),
       ])))
       else ...[
-        Padding(padding: const EdgeInsets.all(8), child: Text(root!.path.split(Platform.pathSeparator).last.toUpperCase(),
+        Padding(padding: const EdgeInsets.all(8), child: Text(root!.name.toUpperCase(),
           overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
-        Expanded(child: FileTree(key: ValueKey(treeRevision), directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
+        Expanded(child: SafFileTree(key: ValueKey(treeRevision), saf: saf, directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
       ],
       const Divider(height: 1, color: edge),
       const Padding(padding: EdgeInsets.all(8), child: Text('OPEN EDITORS', style: TextStyle(fontSize: 9, color: muted))),
@@ -641,55 +634,121 @@ class _IDEHomeState extends State<IDEHome> {
     ]));
 }
 
-class FileTree extends StatefulWidget {
-  const FileTree({super.key, required this.directory, required this.depth, required this.onOpen, required this.onMenu});
-  final Directory directory;
+class SafFileTree extends StatefulWidget {
+  const SafFileTree({super.key, required this.saf, required this.directory, required this.depth, required this.onOpen, required this.onMenu});
+  final Saf saf;
+  final SafDocumentFile directory;
   final int depth;
-  final Future<void> Function(File file) onOpen;
-  final Future<void> Function(FileSystemEntity entity, Directory parent) onMenu;
+  final Future<void> Function(SafDocumentFile file, String parentUri) onOpen;
+  final Future<void> Function(SafDocumentFile file, SafDocumentFile parent) onMenu;
+
   @override
-  State<FileTree> createState() => _FileTreeState();
+  State<SafFileTree> createState() => _SafFileTreeState();
 }
 
-class _FileTreeState extends State<FileTree> {
+class _SafFileTreeState extends State<SafFileTree> {
   bool expanded = true;
-  List<FileSystemEntity> entries = [];
+  late Future<List<SafDocumentFile>> entries;
+
   @override
-  void initState() { super.initState(); load(); }
-  @override
-  void didUpdateWidget(covariant FileTree oldWidget) { super.didUpdateWidget(oldWidget); if (oldWidget.directory.path != widget.directory.path) load(); }
-  void load() {
-    try {
-      entries = widget.directory.listSync(followLinks: false)
-        ..sort((a, b) {
-          final ad = a is Directory ? 0 : 1;
-          final bd = b is Directory ? 0 : 1;
-          return ad != bd ? ad.compareTo(bd) : a.path.toLowerCase().compareTo(b.path.toLowerCase());
-        });
-    } catch (_) { entries = []; }
+  void initState() {
+    super.initState();
+    entries = _load();
   }
+
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: entries.map((entity) {
-    final folder = entity is Directory;
-    final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      GestureDetector(onLongPress: () => widget.onMenu(entity, widget.directory),
-        child: InkWell(onTap: () {
-          if (folder) { setState(() => expanded = !expanded); }
-          else { widget.onOpen(File(entity.path)); }
-        }, child: Padding(padding: EdgeInsets.only(left: 5 + widget.depth * 8, top: 7, bottom: 7, right: 3),
-          child: Row(children: [
-            Icon(folder ? (expanded ? Icons.keyboard_arrow_down : Icons.chevron_right) : Icons.circle,
-              size: folder ? 14 : 5, color: folder ? muted : blue),
-            const SizedBox(width: 4),
-            Icon(folder ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
-              size: 12, color: folder ? const Color(0xFFD7B879) : muted),
-            const SizedBox(width: 4),
-            Expanded(child: Text(name, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: Color(0xFFD4DBE5)))),
-          ])))),
-      if (folder && expanded && widget.depth < 3)
-        FileTree(directory: entity, depth: widget.depth + 1, onOpen: widget.onOpen, onMenu: widget.onMenu),
-    ]);
-  }).toList());
+  void didUpdateWidget(covariant SafFileTree oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.directory.uri != widget.directory.uri) entries = _load();
+  }
+
+  Future<List<SafDocumentFile>> _load() async {
+    final items = await widget.saf.list(widget.directory.uri);
+    items.sort((a, b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return items;
+  }
+
+  void refresh() => setState(() => entries = _load());
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<SafDocumentFile>>(
+    future: entries,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Padding(
+          padding: EdgeInsets.only(left: 12 + widget.depth * 8, top: 8, bottom: 8),
+          child: Text('Cannot read folder: ${snapshot.error}', style: const TextStyle(fontSize: 10, color: Colors.redAccent)),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator(minHeight: 2));
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: snapshot.data!.map((entity) {
+          final folder = entity.isDir;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GestureDetector(
+                onLongPress: () => widget.onMenu(entity, widget.directory),
+                child: InkWell(
+                  onTap: () {
+                    if (folder) {
+                      setState(() => expanded = !expanded);
+                    } else {
+                      widget.onOpen(entity, widget.directory.uri);
+                    }
+                  },
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 5 + widget.depth * 9, top: 7, bottom: 7, right: 4),
+                    child: Row(children: [
+                      Icon(folder ? (expanded ? Icons.keyboard_arrow_down : Icons.chevron_right) : Icons.circle,
+                        size: folder ? 15 : 5, color: folder ? muted : blue),
+                      const SizedBox(width: 5),
+                      Icon(folder ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
+                        size: 14, color: folder ? const Color(0xFFD7B879) : muted),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(entity.name, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: Color(0xFFD4DBE5)))),
+                    ]),
+                  ),
+                ),
+              ),
+              if (folder && expanded && widget.depth < 5)
+                Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: SafFileTree(
+                    key: ValueKey(entity.uri),
+                    saf: widget.saf,
+                    directory: entity,
+                    depth: widget.depth + 1,
+                    onOpen: widget.onOpen,
+                    onMenu: widget.onMenu,
+                  ),
+                ),
+            ],
+          );
+        }).toList(),
+      );
+    },
+  );
+}
+
+String mimeFor(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  switch (ext) {
+    case 'html': case 'htm': return 'text/html';
+    case 'css': return 'text/css';
+    case 'js': case 'mjs': return 'text/javascript';
+    case 'json': return 'application/json';
+    case 'dart': case 'txt': case 'md': case 'py': case 'java': case 'cpp': case 'h': case 'xml': case 'yaml': case 'yml': return 'text/plain';
+    case 'png': return 'image/png';
+    case 'jpg': case 'jpeg': return 'image/jpeg';
+    case 'pdf': return 'application/pdf';
+    default: return 'application/octet-stream';
+  }
 }
