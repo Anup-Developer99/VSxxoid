@@ -1,13 +1,14 @@
 name: vsxxoid
-description: A focused code workspace for Android.
+description: A mobile code workspace for Android.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.10.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
   file_picker: ^13.4.1
+  webview_flutter: ^4.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
