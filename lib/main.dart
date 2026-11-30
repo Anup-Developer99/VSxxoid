@@ -109,6 +109,9 @@ class _IDEHomeState extends State<IDEHome> {
   bool explorer = true;
   bool terminal = false;
   bool terminalLarge = false;
+  double editorFontSize = 12;
+  bool wordWrap = true;
+  bool showWhitespace = false;
   bool showSuggestions = false;
   String status = 'Open a project folder';
   Doc? get current => active < 0 || active >= docs.length ? null : docs[active];
@@ -241,6 +244,103 @@ class _IDEHomeState extends State<IDEHome> {
     editor.value = TextEditingValue(text: value.replaceRange(start, pos, word),
       selection: TextSelection.collapsed(offset: start + word.length));
     onEdit(editor.text);
+  }
+
+
+  Future<void> searchReplace() async {
+    if (current == null) { toast('Open a file first'); return; }
+    final find = TextEditingController();
+    final replace = TextEditingController();
+    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Find and replace'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: find, autofocus: true, decoration: const InputDecoration(labelText: 'Find')),
+        const SizedBox(height: 8),
+        TextField(controller: replace, decoration: const InputDecoration(labelText: 'Replace with')),
+      ]),
+      actions: [
+        TextButton(onPressed: () {
+          final q = find.text;
+          if (q.isEmpty) return;
+          final start = editor.selection.baseOffset.clamp(0, editor.text.length);
+          var index = editor.text.indexOf(q, start);
+          if (index < 0) index = editor.text.indexOf(q);
+          if (index < 0) { toast('No match found'); return; }
+          editor.selection = TextSelection(baseOffset: index, extentOffset: index + q.length);
+          Navigator.pop(dialogContext);
+        }, child: const Text('Find next')),
+        TextButton(onPressed: () {
+          final q = find.text;
+          if (q.isEmpty) return;
+          final updated = editor.text.replaceAll(q, replace.text);
+          editor.value = TextEditingValue(text: updated, selection: TextSelection.collapsed(offset: updated.length));
+          onEdit(updated);
+          Navigator.pop(dialogContext);
+        }, child: const Text('Replace all')),
+        FilledButton(onPressed: () {
+          final q = find.text;
+          final sel = editor.selection;
+          if (q.isNotEmpty && sel.start >= 0 && sel.end <= editor.text.length && editor.text.substring(sel.start, sel.end) == q) {
+            editor.value = TextEditingValue(text: editor.text.replaceRange(sel.start, sel.end, replace.text),
+              selection: TextSelection.collapsed(offset: sel.start + replace.text.length));
+            onEdit(editor.text);
+          }
+          Navigator.pop(dialogContext);
+        }, child: const Text('Replace')),
+      ],
+    ));
+    find.dispose();
+    replace.dispose();
+  }
+
+  Future<void> goToLine() async {
+    if (current == null) return;
+    final input = TextEditingController();
+    final line = await showDialog<int>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Go to line'),
+      content: TextField(controller: input, autofocus: true, keyboardType: TextInputType.number,
+        decoration: const InputDecoration(hintText: 'Line number'),
+        onSubmitted: (_) => Navigator.pop(dialogContext, int.tryParse(input.text))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, int.tryParse(input.text)), child: const Text('Go')),
+      ],
+    ));
+    input.dispose();
+    if (line == null || line < 1) return;
+    final lines = editor.text.split('\\n');
+    final target = (line - 1).clamp(0, lines.length - 1);
+    final offset = lines.take(target).fold<int>(0, (sum, item) => sum + item.length + 1);
+    editor.selection = TextSelection.collapsed(offset: offset.clamp(0, editor.text.length));
+    toast('Line ${target + 1} of ${lines.length}');
+  }
+
+  Future<void> editorSettings() async {
+    await showModalBottomSheet<void>(context: context, backgroundColor: panel, isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheet) => SafeArea(
+        child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Editor settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 18),
+          Row(children: [const Expanded(child: Text('Font size')), Text('${editorFontSize.toStringAsFixed(0)} px')]),
+          Slider(value: editorFontSize, min: 10, max: 22, divisions: 12,
+            onChanged: (v) { setSheet(() => editorFontSize = v); setState(() {}); }),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Word wrap'), value: wordWrap,
+            onChanged: (v) { setSheet(() => wordWrap = v); setState(() {}); }),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Dark theme'), value: darkTheme.value,
+            onChanged: (v) { darkTheme.value = v; setSheet(() {}); }),
+          const SizedBox(height: 8),
+        ])),
+      )),
+    );
+  }
+
+  void insertText(String value) {
+    final selection = editor.selection;
+    final start = selection.start.clamp(0, editor.text.length);
+    final end = selection.end.clamp(start, editor.text.length);
+    final updated = editor.text.replaceRange(start, end, value);
+    editor.value = TextEditingValue(text: updated, selection: TextSelection.collapsed(offset: start + value.length));
+    onEdit(updated);
   }
 
   Future<void> runHtml() async {
@@ -416,6 +516,8 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.extension_outlined, 'Extensions', extensions),
       action(darkTheme.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, 'Toggle theme', () => darkTheme.value = !darkTheme.value),
       action(Icons.play_arrow, 'Run HTML', runHtml),
+      action(Icons.search, 'Find and replace', searchReplace),
+      action(Icons.settings_outlined, 'Editor settings', editorSettings),
       action(Icons.save_outlined, 'Save', save),
     ]));
 
@@ -475,6 +577,17 @@ class _IDEHomeState extends State<IDEHome> {
       ))).toList())));
 
   Widget editorPane() => Column(children: [
+    Container(height: 34, color: panel, child: Row(children: [
+      action(Icons.search, 'Find and replace', searchReplace),
+      action(Icons.format_line_spacing, 'Go to line', goToLine),
+      action(Icons.remove, 'Decrease font size', () => setState(() => editorFontSize = (editorFontSize - 1).clamp(10, 22).toDouble())),
+      action(Icons.add, 'Increase font size', () => setState(() => editorFontSize = (editorFontSize + 1).clamp(10, 22).toDouble())),
+      const Spacer(),
+      action(Icons.code, 'Insert braces', () => insertText('{}')),
+      action(Icons.format_quote, 'Insert quotes', () => insertText('""')),
+      action(Icons.save_outlined, 'Save file', save),
+    ]),
+
     if (showSuggestions) SizedBox(height: 33, child: Container(color: const Color(0xFF202B3A),
       child: ListView(scrollDirection: Axis.horizontal, children: suggestions.map((s) =>
         Padding(padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
@@ -488,8 +601,8 @@ class _IDEHomeState extends State<IDEHome> {
       Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(7, 10, 7, 6),
         child: TextField(controller: editor, onChanged: onEdit, expands: true, maxLines: null, minLines: null,
           autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
-          textAlignVertical: TextAlignVertical.top, cursorColor: blue,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.6),
+          textAlignVertical: TextAlignVertical.top, cursorColor: blue, softWrap: wordWrap,
+          style: TextStyle(fontFamily: 'monospace', fontSize: editorFontSize, height: 1.6),
           decoration: const InputDecoration(border: InputBorder.none, isCollapsed: true)))),
     ])),
   ]);
