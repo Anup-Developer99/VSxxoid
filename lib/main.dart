@@ -152,7 +152,7 @@ class _IDEHomeState extends State<IDEHome> {
         else { docs.add(Doc(file.uri.pathSegments.last, value, path: file.path)); active = docs.length - 1; }
         editor.language = language(file.path);
         editor.text = current!.text;
-        status = 'Opened ' + current!.name;
+        status = 'Opened ${current!.name}';
       });
     } catch (e) { toast('Could not open file: $e'); }
   }
@@ -198,7 +198,7 @@ class _IDEHomeState extends State<IDEHome> {
         await f.create(recursive: true);
         await openFile(f);
       }
-      setState(() { treeRevision++; status = 'Created ' + name; });
+      setState(() { treeRevision++; status = 'Created $name'; });
     } catch (e) { toast('Create failed: $e'); }
   }
 
@@ -395,7 +395,7 @@ class _IDEHomeState extends State<IDEHome> {
   Future<void> deleteItem(FileSystemEntity entity) async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       backgroundColor: panel, title: const Text('Delete item?'),
-      content: Text('Delete ' + entity.uri.pathSegments.last + '?'),
+      content: Text('Delete ${entity.uri.pathSegments.last}?'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
@@ -448,7 +448,7 @@ class _IDEHomeState extends State<IDEHome> {
         default: out = 'Unknown command. Type help.';
       }
     } catch (e) { out = 'Error: $e'; }
-    setState(() { terminalLines.add('> ' + cmd); terminalLines.add(out); if (terminalLines.length > 80) terminalLines.removeRange(0, terminalLines.length - 80); });
+    setState(() { terminalLines.add('> $cmd'); terminalLines.add(out); if (terminalLines.length > 80) terminalLines.removeRange(0, terminalLines.length - 80); });
   }
 
   Future<void> extensions() async {
@@ -463,7 +463,7 @@ class _IDEHomeState extends State<IDEHome> {
             subtitle: const Text('Enables editor language support and suggestions', style: TextStyle(fontSize: 10, color: muted)),
             onChanged: (v) => setSheet(() { if (v) { installed.add(p); } else { installed.remove(p); } }),
           )).toList())),
-          Padding(padding: const EdgeInsets.all(12), child: Text(installed.length.toString() + ' packs enabled', style: const TextStyle(color: muted))),
+          Padding(padding: const EdgeInsets.all(12), child: Text('${installed.length} packs enabled', style: const TextStyle(color: muted))),
         ]))));
   }
 
@@ -586,7 +586,7 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.code, 'Insert braces', () => insertText('{}')),
       action(Icons.format_quote, 'Insert quotes', () => insertText('""')),
       action(Icons.save_outlined, 'Save file', save),
-    ]),
+    ])),
 
     if (showSuggestions) SizedBox(height: 33, child: Container(color: const Color(0xFF202B3A),
       child: ListView(scrollDirection: Axis.horizontal, children: suggestions.map((s) =>
