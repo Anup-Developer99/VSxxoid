@@ -81,14 +81,11 @@ class _WorkspaceState extends State<Workspace> {
 
   Future<void> openFile() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.any, withData: true,
-      );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.single;
-      if (file.bytes == null) { setState(() => status = 'Unable to read file'); return; }
+      final file = await FilePicker.pickFile(type: FileType.any);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
       openDocument(Document(file.name,
-        utf8.decode(file.bytes!, allowMalformed: true), path: file.path));
+        utf8.decode(bytes, allowMalformed: true), path: file.path));
     } on PlatformException catch (e) {
       setState(() => status = 'Open failed: ' + (e.message ?? e.code));
     } catch (e) { setState(() => status = 'Open failed: ' + e.toString()); }
@@ -98,9 +95,10 @@ class _WorkspaceState extends State<Workspace> {
     if (current == null) { setState(() => status = 'Open or create a file first'); return; }
     try {
       final bytes = Uint8List.fromList(utf8.encode(editor.text));
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Export document', fileName: current!.name,
-        type: FileType.any, bytes: bytes,
+      final path = await FilePicker.saveFile(
+        dialogTitle: 'Export document',
+        fileName: current!.name,
+        bytes: bytes,
       );
       if (path == null) { setState(() => status = 'Export cancelled'); return; }
       setState(() {
