@@ -655,13 +655,16 @@ class _IDEHomeState extends State<IDEHome> {
   );
 
   Widget _welcomeAction(IconData icon, String title, String subtitle, VoidCallback onTap) =>
-    ListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      leading: Icon(icon, size: 19, color: muted),
-      title: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 10, color: muted)),
-      onTap: onTap,
+    Material(
+      color: Colors.transparent,
+      child: ListTile(
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+        leading: Icon(icon, size: 19, color: muted),
+        title: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 10, color: muted)),
+        onTap: onTap,
+      ),
     );
 
   Widget tabBar() => SizedBox(height: 38, child: Container(
