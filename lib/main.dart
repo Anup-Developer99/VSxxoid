@@ -290,10 +290,25 @@ class _WorkspaceState extends State<Workspace> {
       Expanded(child: Container(color: bg,
         padding: const EdgeInsets.only(top: 13, right: 12, bottom: 12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 42, child: Column(crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(lineCount, (i) => SizedBox(height: 21,
-              child: Text((i + 1).toString(), style: const TextStyle(
-                color: Color(0xFF566070), fontSize: 11, height: 1.9))))),
+          SizedBox(
+            width: 42,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(lineCount, (i) {
+                return SizedBox(
+                  height: 21,
+                  child: Text(
+                    (i + 1).toString(),
+                    style: const TextStyle(
+                      color: Color(0xFF566070),
+                      fontSize: 11,
+                      height: 1.9,
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(child: TextField(
             key: ValueKey(doc.name + active.toString()),
