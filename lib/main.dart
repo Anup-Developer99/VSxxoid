@@ -11,7 +11,7 @@ const bg = Color(0xFF101318);
 const panel = Color(0xFF191E27);
 const edge = Color(0xFF2A3340);
 const blue = Color(0xFF8DB7FF);
-const muted = Color(0xFF8793A4);
+const muted = Color(0xFF8793A4);\nfinal ValueNotifier<bool> darkTheme = ValueNotifier<bool>(true);
 
 class VSxxoidApp extends StatelessWidget {
   const VSxxoidApp({super.key});
@@ -180,7 +180,7 @@ class _IDEHomeState extends State<IDEHome> {
         await f.create(recursive: true);
         await openFile(f);
       }
-      setState(() => status = 'Created ' + name);
+      setState(() { treeRevision++; status = 'Created ' + name; });
     } catch (e) { toast('Create failed: $e'); }
   }
 
@@ -273,7 +273,7 @@ class _IDEHomeState extends State<IDEHome> {
     if (name == null || name.isEmpty || name.contains('/') || name.contains(r'\')) return;
     try {
       await entity.rename(entity.parent.path + Platform.pathSeparator + name);
-      setState(() => status = 'Renamed');
+      setState(() { treeRevision++; status = 'Renamed'; });
     } catch (e) { toast('Rename failed: $e'); }
   }
 
@@ -292,7 +292,7 @@ class _IDEHomeState extends State<IDEHome> {
         docs.removeWhere((d) => d.path == entity.path || (entity is Directory && (d.path ?? '').startsWith(entity.path + Platform.pathSeparator)));
         if (docs.isEmpty) { active = -1; editor.clear(); }
         else if (active >= docs.length) { active = docs.length - 1; editor.text = current!.text; }
-        status = 'Deleted';
+        treeRevision++;\n        status = 'Deleted';
       });
     } catch (e) { toast('Delete failed: $e'); }
   }
@@ -356,10 +356,10 @@ class _IDEHomeState extends State<IDEHome> {
     body: SafeArea(child: Column(children: [
       topBar(),
       Expanded(child: Row(children: [
-        if (explorer) SizedBox(width: 166, child: explorerPanel()),
+        if (explorer) AnimatedContainer(duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic, width: 166, child: explorerPanel()),
         Expanded(child: Column(children: [
           if (current != null) tabBar(),
-          Expanded(child: current == null ? welcome() : editorPane()),
+          Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 200), switchInCurve: Curves.easeOut, switchOutCurve: Curves.easeIn, child: current == null ? KeyedSubtree(key: const ValueKey('welcome'), child: welcome()) : KeyedSubtree(key: ValueKey('editor-$active-${current!.name}'), child: editorPane()))),
           if (terminal) terminalPanel(),
         ])),
       ])),
@@ -380,7 +380,7 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.folder_open, 'Open project', openProject),
       action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
       action(Icons.terminal, 'Console', () => setState(() => terminal = !terminal)),
-      action(Icons.extension_outlined, 'Extensions', extensions),
+      action(Icons.extension_outlined, 'Extensions', extensions),\n      action(darkTheme.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, 'Toggle theme', () => darkTheme.value = !darkTheme.value),
       action(Icons.play_arrow, 'Run HTML', runHtml),
       action(Icons.save_outlined, 'Save', save),
     ]));
@@ -402,7 +402,7 @@ class _IDEHomeState extends State<IDEHome> {
       else ...[
         Padding(padding: const EdgeInsets.all(8), child: Text(root!.path.split(Platform.pathSeparator).last.toUpperCase(),
           overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
-        Expanded(child: FileTree(directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
+        Expanded(child: FileTree(key: ValueKey(treeRevision), directory: root!, depth: 0, onOpen: openFile, onMenu: itemMenu)),
       ],
       const Divider(height: 1, color: edge),
       const Padding(padding: EdgeInsets.all(8), child: Text('OPEN EDITORS', style: TextStyle(fontSize: 9, color: muted))),
