@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vsxxoid/main.dart';
 
 void main() {
-  testWidgets('welcome screen shows project actions', (tester) async {
+  testWidgets('Acode-style welcome screen shows workspace actions', (tester) async {
     await tester.pumpWidget(const VSxxoidApp());
 
-    expect(find.text('Welcome to VSxxoid'), findsOneWidget);
-    expect(find.text('New file'), findsOneWidget);
-    expect(find.text('Open folder'), findsOneWidget);
-    expect(find.text('Open recent project'), findsOneWidget);
+    expect(find.text('VSxxoid'), findsOneWidget);
+    expect(find.text('New File'), findsOneWidget);
+    expect(find.text('Open Folder'), findsOneWidget);
+    expect(find.text('Recent Folders'), findsOneWidget);
   });
 }
