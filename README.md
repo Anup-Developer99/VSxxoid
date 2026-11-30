@@ -1,45 +1,22 @@
 # VSxxoid
 
-VSxxoid is a mobile-first Flutter code workspace for Android.
+VSxxoid is an Android code editor based on the upstream Acode open-source project, rebranded and packaged under the VSxxoid application ID.
 
-## Version 0.2.0
+## Source architecture
 
-- Open a project folder and browse files and subfolders in a hideable explorer.
-- Create files and folders from the explorer; long-press entries for create, rename, and delete actions.
-- Edit multiple files in tabs with line numbers and basic syntax colouring for HTML, CSS, JavaScript, TypeScript, Dart, Python, C++, and Java.
-- Show lightweight word suggestions while typing.
-- Save edits to files in the selected project.
-- Run HTML files in an in-app WebView preview.
-- Open a project-scoped console with pwd, ls, tree, cat, echo, clear, and help.
-- Open the extension manager for the built-in language and theme packs.
+- `acode-core/` is a pinned Git submodule of [Acode](https://github.com/Acode-Foundation/Acode).
+- The upstream frontend, CodeMirror editor, native Android runtime, file manager, terminal, and plugin system are retained rather than reimplemented as a mock Flutter interface.
+- `scripts/rebrand_acode.py` changes the display name, Android application ID, splash mark, and launcher icon during CI.
+- The upstream MIT license and notices remain in `acode-core/license.txt` and `acode-core/licenses/`.
 
-## Important scope notes
+## Build
 
-The project console is intentionally restricted to project inspection commands; it is not an unrestricted Android shell. HTML is the only language with an integrated run/preview action in this version. Other languages require a runtime/compiler that is not bundled. Suggestions are lightweight local completions, not language-server IntelliSense. The extension manager currently toggles built-in packs; it is not yet a remote extension marketplace and does not install VS Code VSIX extensions.
+Git clone with submodules enabled:
 
-Folder browsing uses the Android folder picker and filesystem access returned by the platform. Access to some cloud-backed or provider-specific folders may vary by Android document provider.
+```bash
+git clone --recurse-submodules https://github.com/Anup-Developer99/VSxxoid.git
+```
 
-## Build APK with GitHub Actions
+The GitHub Actions workflow installs Bun and Java 21, prepares the VSxxoid branding, installs frontend dependencies, and builds the Android release APK.
 
-1. Open the repository Actions tab.
-2. Select Android APK.
-3. Wait for the workflow to finish successfully.
-4. Download the vsxxoid-android-release artifact.
-5. Extract the ZIP and install app-release.apk on Android.
-
-The workflow runs Flutter analysis, widget tests, builds a release APK, and uploads the artifact.
-
-## Local build
-
-Install Flutter stable and Android SDK, then run:
-
-    flutter pub get
-    flutter analyze
-    flutter test
-    flutter build apk --release
-
-APK output: build/app/outputs/flutter-apk/app-release.apk.
-
-## License
-
-MIT. See LICENSE.
+The APK is published as the `VSxxoid-Acode-based-Android-APK` workflow artifact.

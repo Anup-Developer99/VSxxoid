@@ -1,0 +1,3 @@
+[submodule "acode-core"]
+	path = acode-core
+	url = https://github.com/Acode-Foundation/Acode.git
