@@ -601,7 +601,7 @@ class _IDEHomeState extends State<IDEHome> {
       Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(7, 10, 7, 6),
         child: TextField(controller: editor, onChanged: onEdit, expands: true, maxLines: null, minLines: null,
           autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
-          textAlignVertical: TextAlignVertical.top, cursorColor: blue, softWrap: wordWrap,
+          textAlignVertical: TextAlignVertical.top, cursorColor: blue,
           style: TextStyle(fontFamily: 'monospace', fontSize: editorFontSize, height: 1.6),
           decoration: const InputDecoration(border: InputBorder.none, isCollapsed: true)))),
     ])),
