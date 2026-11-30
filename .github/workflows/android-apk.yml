@@ -59,13 +59,37 @@ jobs:
                   "in android/app/build.gradle(.kts)."
               )
           PY
-      - name: Disable broken dependency release lint
+      - name: Disable broken dependency release lint task
         shell: bash
         run: |
-          # webview_flutter_android currently triggers an upstream Android Lint
-          # NoSuchMethodError in lintVitalAnalyzeRelease. Keep Dart analysis and
-          # widget tests enabled; disable only release-time Android Lint checks.
-          printf "\\nandroid.lint.checkReleaseBuilds=false\\n" >> android/gradle.properties
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle_files = (
+              Path("android/build.gradle.kts"),
+              Path("android/build.gradle"),
+          )
+          config = """
+          // Work around an upstream Android Lint crash in webview_flutter_android.
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          """
+
+          for path in gradle_files:
+              if path.is_file():
+                  current = path.read_text()
+                  if "name.startsWith(\"lintVital\")" not in current:
+                      path.write_text(current.rstrip() + "\\n\\n" + config)
+                  print(f"Configured release lint task exclusion in {path}")
+                  break
+          else:
+              raise SystemExit("Android root Gradle build file not found")
+          PY
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze Dart
