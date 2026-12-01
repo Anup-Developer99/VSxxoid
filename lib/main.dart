@@ -217,22 +217,24 @@ class _IDEHomeState extends State<IDEHome> {
 
   void onEdit(String value) {
     if (current == null) return;
-    final old = current!.text;
-    // Keep the previous line's indentation after Enter.
-    if (value.length == old.length + 1 && editor.selection.baseOffset > 0) {
-      final caret = editor.selection.baseOffset;
-      if (caret <= value.length && value[caret - 1] == '\n') {
-        final lineStart = value.lastIndexOf('\n', caret - 2) + 1;
-        final previousLine = value.substring(lineStart, caret - 1);
-        final indent = RegExp(r'^\\s*').firstMatch(previousLine)?.group(0) ?? '';
-        final extra = RegExp(r'[:{\\[]\\s*
+    current!.text = value;
+    current!.dirty = true;
     final pos = editor.selection.baseOffset.clamp(0, value.length).toInt();
     final before = value.substring(0, pos);
     final word = RegExp(r'[A-Za-z_][A-Za-z0-9_]*$').stringMatch(before) ?? '';
-    const all = ['class', 'const', 'final', 'function', 'return', 'import', 'async', 'await', 'body', 'button', 'document', 'div', 'html', 'head', 'style', 'script', 'Widget', 'StatefulWidget', 'StatelessWidget', 'print', 'public', 'static', 'void', 'int', 'self', 'def', 'elif', 'except', 'lambda', 'yield', 'range', 'enumerate', 'len', 'input', 'str', 'float', 'list', 'dict', 'tuple', 'set', 'super', '__init__', '__name__', 'classmethod', 'property'];
+    const all = [
+      'class', 'const', 'final', 'function', 'return', 'import', 'async',
+      'await', 'body', 'button', 'document', 'div', 'html', 'head',
+      'style', 'script', 'Widget', 'StatefulWidget', 'StatelessWidget',
+      'print', 'public', 'static', 'void', 'int', 'self', 'def', 'elif',
+      'except', 'lambda', 'yield', 'range', 'enumerate', 'len', 'input',
+      'str', 'float', 'list', 'dict', 'tuple', 'set', 'super', '__init__',
+      '__name__', 'classmethod', 'property'
+    ];
     suggestions
       ..clear()
-      ..addAll(word.length < 2 ? [] : all.where((s) => s.toLowerCase().startsWith(word.toLowerCase()) && s != word).take(5));
+      ..addAll(word.isEmpty ? <String>[] : all.where((item) =>
+          item.toLowerCase().startsWith(word.toLowerCase()) && item != word).take(8));
     setState(() => showSuggestions = suggestions.isNotEmpty);
   }
 
