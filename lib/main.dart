@@ -108,7 +108,9 @@ class _IDEHomeState extends State<IDEHome> {
   final suggestions = <String>[];
   int active = -1;
   int treeRevision = 0;
-  bool explorer = false;
+  bool explorer = true;
+  int navigationIndex = 0;
+  bool signedIn = false;
   bool terminal = false;
   bool terminalLarge = false;
   double editorFontSize = 12;
@@ -478,7 +480,7 @@ class _IDEHomeState extends State<IDEHome> {
           Positioned(left: 0, top: 0, bottom: 0,
             width: MediaQuery.of(context).size.width * .78,
             child: Material(elevation: 14, color: panel,
-              child: explorerPanel())),
+              child: navigationPanel())),
         ],
       ])),
       statusBar(),
@@ -545,55 +547,140 @@ class _IDEHomeState extends State<IDEHome> {
     ]),
   );
 
-  Widget explorerPanel() => Container(
-    color: const Color(0xFF252526),
+  Widget navigationPanel() => Container(
+    color: const Color(0xFFF5F6F8),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        height: 42, padding: const EdgeInsets.only(left: 14, right: 5),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: edge))),
-        child: Row(children: [
-          const Expanded(child: Text('EXPLORER', style: TextStyle(fontSize: 11, letterSpacing: 1.1, color: Color(0xFFCCCCCC), fontWeight: FontWeight.w600))),
-          action(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
-          action(Icons.create_new_folder_outlined, 'New folder', () => createItem(folder: true)),
-          action(Icons.refresh, 'Refresh project', () => setState(() => treeRevision++)),
-          action(Icons.close, 'Close explorer', () => setState(() => explorer = false)),
-        ]),
-      ),
-      if (root == null) Expanded(child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.folder_open_outlined, color: muted, size: 30),
-        const SizedBox(height: 9),
-        const Text('No folder opened', style: TextStyle(fontSize: 12, color: muted)),
-        const SizedBox(height: 5),
-        FilledButton.tonal(onPressed: openProject, child: const Text('Open Folder')),
-      ])))
-      else ...[
-        Container(height: 35, padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.centerLeft, color: const Color(0xFF2D2D30),
-          child: Text(root!.name.toUpperCase(), overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFFE2E2E2)))),
-        Expanded(child: SingleChildScrollView(child: SafFileTree(
-          key: ValueKey(treeRevision), saf: saf, directory: root!, depth: 0,
-          onOpen: openFile, onMenu: itemMenu))),
-      ],
-      Container(height: 34, alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: const BoxDecoration(color: Color(0xFF2D2D30), border: Border(top: BorderSide(color: edge))),
-        child: const Text('OPEN EDITORS', style: TextStyle(fontSize: 10, color: Color(0xFFCCCCCC), fontWeight: FontWeight.w600))),
-      if (docs.isEmpty) const Padding(padding: EdgeInsets.all(12),
-        child: Text('No open editors', style: TextStyle(fontSize: 10, color: muted)))
-      else ...docs.asMap().entries.map((e) => InkWell(
-        onTap: () => selectDoc(e.key),
-        child: Container(height: 31, padding: const EdgeInsets.symmetric(horizontal: 12),
-          color: e.key == active ? const Color(0xFF37373D) : Colors.transparent,
-          child: Row(children: [
-            Icon(Icons.insert_drive_file_outlined, size: 13, color: blue),
-            const SizedBox(width: 8),
-            Expanded(child: Text(e.value.name, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: Color(0xFFD4D4D4)))),
-            if (e.value.dirty) const Icon(Icons.circle, size: 6, color: Color(0xFFE2C08D)),
-          ])),
-      )),
+      SizedBox(height: 64, child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+        _navIcon(Icons.send_outlined, 0, 'Navigation'),
+        _navIcon(Icons.folder_outlined, 1, 'Projects'),
+        _navIcon(Icons.manage_search, 2, 'Discover'),
+        _navIcon(Icons.device_hub_outlined, 3, 'Git'),
+        _navIcon(Icons.person_outline, 4, 'Account'),
+      ])),
+      const Divider(height: 1, color: Color(0xFFDDE1E6)),
+      Expanded(child: _navigationContent()),
+      Container(height: 54, decoration: const BoxDecoration(
+        color: Color(0xFFF5F6F8), border: Border(top: BorderSide(color: Color(0xFFDDE1E6)))),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+          _bottomNavAction(Icons.search, 'Search', () => searchReplace()),
+          _bottomNavAction(Icons.check_box_outlined, 'Select', () => toast('Select files by long-pressing them')),
+          _bottomNavAction(Icons.location_on_outlined, 'Location', () => toast('Project location')),
+          _bottomNavAction(Icons.swap_vert, 'Sort', () => setState(() => treeRevision++)),
+          _bottomNavAction(Icons.note_add_outlined, 'New file', () => createItem(folder: false)),
+          _bottomNavAction(Icons.create_new_folder_outlined, 'New folder', () => createItem(folder: true)),
+        ])),
     ]),
   );
+
+  Widget _navIcon(IconData icon, int index, String label) => InkWell(
+    onTap: () => setState(() => navigationIndex = index),
+    child: SizedBox(width: 54, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, size: 25, color: navigationIndex == index ? const Color(0xFF252A31) : const Color(0xFF858C96)),
+      const SizedBox(height: 8),
+      Container(height: 2, width: 42, color: navigationIndex == index ? const Color(0xFF333941) : Colors.transparent),
+    ])),
+  );
+
+  Widget _bottomNavAction(IconData icon, String tip, VoidCallback onTap) => IconButton(
+    tooltip: tip, onPressed: onTap, icon: Icon(icon, size: 21, color: const Color(0xFF77818D)));
+
+  Widget _navigationContent() {
+    if (navigationIndex == 4) return _accountContent();
+    if (navigationIndex == 1) return _projectsContent();
+    if (navigationIndex == 2) return _simpleNavPage('Discover', Icons.travel_explore, 'Explore tools, themes and community resources');
+    if (navigationIndex == 3) return _simpleNavPage('Git', Icons.device_hub_outlined, 'Connect a Git repository to your workspace');
+    return _homeNavigationContent();
+  }
+
+  Widget _homeNavigationContent() => ListView(padding: const EdgeInsets.fromLTRB(24, 20, 24, 18), children: [
+    Row(children: [const Expanded(child: Text('Navigation', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: Color(0xFF252A31)))),
+      IconButton(onPressed: () => showModalBottomSheet(context: context, builder: (_) => const SafeArea(child: ListTile(title: Text('VSxxoid navigation')))), icon: const Icon(Icons.more_horiz, color: Color(0xFF89919B)))]),
+    const SizedBox(height: 10),
+    Container(padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 8), decoration: BoxDecoration(
+      border: Border.all(color: const Color(0xFFDDE1E6)), borderRadius: BorderRadius.circular(12)),
+      child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 3, mainAxisSpacing: 14, crossAxisSpacing: 8, childAspectRatio: 1.15,
+        children: [
+          _navTile(Icons.inbox_outlined, 'Projects', () => setState(() => navigationIndex = 1)),
+          _navTile(Icons.code, 'Editor', () => setState(() => explorer = false)),
+          _navTile(Icons.settings_outlined, 'Settings', editorSettings),
+          _navTile(Icons.travel_explore, 'Discover', () => setState(() => navigationIndex = 2)),
+          _navTile(Icons.science_outlined, 'My Labs', () => toast('Labs are coming soon')),
+          _navTile(Icons.fact_check_outlined, 'Change Log', () => toast('VSxxoid change log')),
+        ])),
+    const SizedBox(height: 26),
+    const Text('Recent', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: Color(0xFF252A31))),
+    const SizedBox(height: 10),
+    if (root != null) _recentProjectTile(root!.name, 'Internal', () => setState(() => navigationIndex = 1)),
+    ...['Gyro Controller','Self Drive Car','Memory Match','Hello','132.html','Snake Game','Learning Phase','React'].map((name) =>
+      _recentProjectTile(name, 'Recent', () => toast('Open a project folder to browse its files'))),
+  ]);
+
+  Widget _navTile(IconData icon, String title, VoidCallback onTap) => InkWell(
+    borderRadius: BorderRadius.circular(10), onTap: onTap, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, size: 25, color: const Color(0xFF626D79)), const SizedBox(height: 8),
+      Text(title, style: const TextStyle(fontSize: 12, color: Color(0xFF626D79))),
+    ]));
+
+  Widget _recentProjectTile(String name, String source, VoidCallback onTap) => InkWell(
+    onTap: onTap, child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE2E5E9)))),
+      child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(name, style: const TextStyle(fontSize: 15, color: Color(0xFF343A40))),
+        const SizedBox(height: 5), Text(source, style: const TextStyle(fontSize: 12, color: Color(0xFF8A929C))),
+      ])), Text(source == 'Internal' ? 'Internal' : 'External', style: const TextStyle(fontSize: 12, color: Color(0xFF89919B)))])));
+
+  Widget _projectsContent() => ListView(padding: const EdgeInsets.fromLTRB(24, 20, 24, 18), children: [
+    Row(children: [const Expanded(child: Text('Projects', style: TextStyle(fontSize: 20, color: Color(0xFF252A31)))),
+      IconButton(onPressed: openProject, icon: const Icon(Icons.create_new_folder_outlined))]),
+    if (root == null) ...[
+      const SizedBox(height: 90), const Icon(Icons.folder_open_outlined, size: 44, color: Color(0xFF929AA4)),
+      const SizedBox(height: 12), const Center(child: Text('No project opened', style: TextStyle(color: Color(0xFF7D8792)))),
+      const SizedBox(height: 14), Center(child: FilledButton(onPressed: openProject, child: const Text('Open folder'))),
+    ] else ...[
+      _recentProjectTile(root!.name, 'Current project', () {}),
+      const SizedBox(height: 12),
+      FutureBuilder<List<SafDocumentFile>>(future: saf.list(root!.uri), builder: (context, snap) {
+        if (!snap.hasData) return const LinearProgressIndicator();
+        final files = snap.data!..sort((a,b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        return Column(children: files.map((file) => ListTile(
+          dense: true, leading: Icon(file.isDir ? Icons.folder_outlined : _fileIcon(file.name), color: file.isDir ? const Color(0xFFD5A64A) : const Color(0xFF77818D)),
+          title: Text(file.name, style: const TextStyle(fontSize: 14, color: Color(0xFF343A40))),
+          trailing: const Icon(Icons.more_horiz, color: Color(0xFF89919B)),
+          onTap: () => file.isDir ? toast('Folder: ${file.name}') : openFile(file, root!.uri),
+          onLongPress: () => itemMenu(file, root!),
+        )).toList());
+      }),
+    ],
+  ]);
+
+  IconData _fileIcon(String name) {
+    final ext = name.split('.').last.toLowerCase();
+    if (['html','htm'].contains(ext)) return Icons.html;
+    if (ext == 'py') return Icons.code;
+    if (['js','ts'].contains(ext)) return Icons.javascript;
+    if (ext == 'css') return Icons.css;
+    return Icons.insert_drive_file_outlined;
+  }
+
+  Widget _accountContent() => ListView(padding: const EdgeInsets.fromLTRB(24, 22, 24, 18), children: [
+    const Text('Sign In', style: TextStyle(fontSize: 20, color: Color(0xFF252A31))),
+    const SizedBox(height: 34),
+    OutlinedButton.icon(onPressed: () => toast('Google sign-in needs OAuth configuration'), icon: const Icon(Icons.g_mobiledata, size: 28), label: const Text('Sign in with Google'),
+      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF30343A), minimumSize: const Size.fromHeight(54), shape: const StadiumBorder(), backgroundColor: Colors.white)),
+    const SizedBox(height: 16),
+    FilledButton.icon(onPressed: () => toast('GitHub sign-in needs OAuth configuration'), icon: const Icon(Icons.code), label: const Text('Sign in with GitHub'),
+      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF303030), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(54), shape: const StadiumBorder())),
+    const SizedBox(height: 35),
+    const Text('Click “Sign In” to agree to our Terms of Service and acknowledge that our Privacy Policy applies to you.',
+      style: TextStyle(height: 1.7, fontSize: 13, color: Color(0xFF7F8791))),
+  ]);
+
+  Widget _simpleNavPage(String title, IconData icon, String description) => Center(child: Padding(
+    padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 42, color: const Color(0xFF89919B)), const SizedBox(height: 14),
+      Text(title, style: const TextStyle(fontSize: 20, color: Color(0xFF303840))),
+      const SizedBox(height: 8), Text(description, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF89919B))),
+    ])));
 
   Widget welcome() => Container(
     color: bg,
