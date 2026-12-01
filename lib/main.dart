@@ -104,7 +104,8 @@ class _IDEHomeState extends State<IDEHome> {
   final ScrollController lineNumbersScroll = ScrollController();
   final terminalInput = TextEditingController();
   final terminalLines = <String>['VSxxoid project console', 'Type help for commands.'];
-  final installed = <String>{'HTML & CSS', 'Dart Basics', 'JavaScript Basics'};
+  final installed = <String>{'HTML & CSS', 'Dart Basics', 'JavaScript Basics', 'Python Pack'};
+  final githubClientId = TextEditingController();
   final suggestions = <String>[];
   int active = -1;
   int treeRevision = 0;
@@ -121,7 +122,7 @@ class _IDEHomeState extends State<IDEHome> {
   Doc? get current => active < 0 || active >= docs.length ? null : docs[active];
 
   @override
-  void dispose() { editor.dispose(); lineNumbersScroll.dispose(); terminalInput.dispose(); super.dispose(); }
+  void dispose() { editor.dispose(); lineNumbersScroll.dispose(); terminalInput.dispose(); githubClientId.dispose(); super.dispose(); }
 
   String language(String name) {
     switch (name.split('.').last.toLowerCase()) {
@@ -226,6 +227,55 @@ class _IDEHomeState extends State<IDEHome> {
       ..clear()
       ..addAll(word.length < 2 ? [] : all.where((s) => s.toLowerCase().startsWith(word.toLowerCase()) && s != word).take(5));
     setState(() => showSuggestions = suggestions.isNotEmpty);
+  }
+
+  List<String> get diagnostics {
+    if (current == null) return [];
+    final result = <String>[];
+    final source = editor.text;
+    final stack = <String>[];
+    const pairs = {')':'(', ']':'[', '}':'{'};
+    for (var i=0;i<source.length;i++) {
+      final c=source[i];
+      if ('([{'.contains(c)) stack.add(c);
+      if (pairs.containsKey(c)) {
+        if (stack.isEmpty || stack.removeLast()!=pairs[c]) result.add('Unexpected $c at character ${i+1}');
+      }
+    }
+    for (final c in stack) { result.add('Unclosed $c bracket'); }
+    final lines=source.split('\n');
+    for (var i=0;i<lines.length;i++) {
+      if (lines[i].trimRight()!=lines[i]) result.add('Trailing whitespace on line ${i+1}');
+      if (editor.language=='python' && lines[i].trim().startsWith('print ') && !lines[i].trim().startsWith('print(')) result.add('Python 3: use print(...) on line ${i+1}');
+    }
+    return result;
+  }
+
+  void showDiagnostics() {
+    final items=diagnostics;
+    showModalBottomSheet(context:context,backgroundColor:panel,
+      builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(title:Text('Problems (${items.length})'),trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+        if(items.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('No basic editor issues found')),
+        ...items.take(60).map((e)=>ListTile(dense:true,leading:const Icon(Icons.warning_amber,color:Colors.orange),title:Text(e,style:const TextStyle(fontSize:12)))),
+      ])));
+  }
+
+  Future<void> insertPythonSnippet() async {
+    const snippets=<String,String>{
+      'Print':'print("Hello, world!")',
+      'Main guard':'if __name__ == "__main__":\n    main()',
+      'Function':'def function_name():\n    pass',
+      'Class':'class MyClass:\n    def __init__(self):\n        pass',
+      'For loop':'for item in items:\n    print(item)',
+      'Try / except':'try:\n    pass\nexcept Exception as error:\n    print(error)',
+      'Read text file':'from pathlib import Path\ntext = Path("file.txt").read_text(encoding="utf-8")',
+    };
+    final value=await showModalBottomSheet<String>(context:context,backgroundColor:panel,
+      builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:snippets.entries.map((e)=>ListTile(
+        title:Text(e.key),subtitle:Text(e.value,maxLines:2,overflow:TextOverflow.ellipsis),
+        onTap:()=>Navigator.pop(ctx,e.value))).toList())));
+    if(value!=null) insertText(value);
   }
 
   void applySuggestion(String word) {
@@ -664,15 +714,19 @@ class _IDEHomeState extends State<IDEHome> {
 
   Widget _accountContent() => ListView(padding: const EdgeInsets.fromLTRB(24, 22, 24, 18), children: [
     const Text('Sign In', style: TextStyle(fontSize: 20, color: Color(0xFF252A31))),
-    const SizedBox(height: 34),
-    OutlinedButton.icon(onPressed: () => toast('Google sign-in needs OAuth configuration'), icon: const Icon(Icons.g_mobiledata, size: 28), label: const Text('Sign in with Google'),
-      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF30343A), minimumSize: const Size.fromHeight(54), shape: const StadiumBorder(), backgroundColor: Colors.white)),
-    const SizedBox(height: 16),
-    FilledButton.icon(onPressed: () => toast('GitHub sign-in needs OAuth configuration'), icon: const Icon(Icons.code), label: const Text('Sign in with GitHub'),
-      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF303030), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(54), shape: const StadiumBorder())),
-    const SizedBox(height: 35),
-    const Text('Click “Sign In” to agree to our Terms of Service and acknowledge that our Privacy Policy applies to you.',
-      style: TextStyle(height: 1.7, fontSize: 13, color: Color(0xFF7F8791))),
+    const SizedBox(height: 24),
+    const Text('GitHub account connection', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF30343A))),
+    const SizedBox(height: 8),
+    const Text('A secure GitHub sign-in needs a registered OAuth App and callback configuration. Do not put a client secret in this app.',
+      style: TextStyle(fontSize: 12, height: 1.5, color: Color(0xFF7F8791))),
+    const SizedBox(height: 14),
+    TextField(controller: githubClientId, decoration: const InputDecoration(labelText: 'GitHub OAuth App Client ID', border: OutlineInputBorder())),
+    const SizedBox(height: 12),
+    FilledButton.icon(onPressed: () => toast(githubClientId.text.trim().isEmpty ? 'Enter your GitHub OAuth Client ID' : 'OAuth callback and secure token exchange are not configured yet'),
+      icon: const Icon(Icons.login), label: const Text('Continue with GitHub')),
+    const SizedBox(height: 24),
+    const Text('Google sign-in also requires an OAuth/Firebase client configuration.',
+      style: TextStyle(height: 1.5, fontSize: 12, color: Color(0xFF7F8791))),
   ]);
 
   Widget _simpleNavPage(String title, IconData icon, String description) => Center(child: Padding(
@@ -781,6 +835,8 @@ class _IDEHomeState extends State<IDEHome> {
       action(Icons.add, 'Increase font size', () => setState(() => editorFontSize = (editorFontSize + 1).clamp(10, 22).toDouble())),
       const Spacer(),
       action(Icons.code, 'Insert braces', () => insertText('{}')),
+      action(Icons.bug_report_outlined, 'Problems', showDiagnostics),
+      if (editor.language == 'python') action(Icons.extension_outlined, 'Python snippets', insertPythonSnippet),
       action(Icons.format_quote, 'Insert quotes', () => insertText('""')),
       action(Icons.save_outlined, 'Save file', save),
     ])),
