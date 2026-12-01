@@ -1,22 +1,21 @@
 # VSxxoid
 
-VSxxoid is an Android code editor based on the upstream Acode open-source project, rebranded and packaged under the VSxxoid application ID.
+VSxxoid is an independent Flutter-based Android code editor.
 
-## Source architecture
+## Design direction
 
-- `acode-core/` is a pinned Git submodule of [Acode](https://github.com/Acode-Foundation/Acode).
-- The upstream frontend, CodeMirror editor, native Android runtime, file manager, terminal, and plugin system are retained rather than reimplemented as a mock Flutter interface.
-- `scripts/rebrand_acode.py` changes the display name, Android application ID, splash mark, and launcher icon during CI.
-- The upstream MIT license and notices remain in `acode-core/license.txt` and `acode-core/licenses/`.
+The workspace takes visual inspiration from mobile code editors such as Acode: compact top toolbar, document tabs, file explorer, editor surface, line-number gutter, and bottom tool panels. VSxxoid is implemented independently in Flutter; it does not embed or run Acode's application, editor runtime, plugin APIs, or internal functionality.
 
 ## Build
 
-Git clone with submodules enabled:
+The Android APK is built from the Flutter application in `lib/` using GitHub Actions.
 
-```bash
-git clone --recurse-submodules https://github.com/Anup-Developer99/VSxxoid.git
-```
+- Flutter app: `lib/main.dart`
+- Package configuration: `pubspec.yaml`
+- Android build workflow: `.github/workflows/android-apk.yml`
 
-The GitHub Actions workflow installs Bun and Java 21, prepares the VSxxoid branding, installs frontend dependencies, and builds the Android release APK.
+Push to `main` or manually run the **VSxxoid Flutter Android APK** workflow. The installable release APK is uploaded as the `vsxxoid-android-release` artifact.
 
-The APK is published as the `VSxxoid-Acode-based-Android-APK` workflow artifact.
+## License
+
+See `LICENSE` for this project's license. Third-party package licenses remain applicable to their respective dependencies.
