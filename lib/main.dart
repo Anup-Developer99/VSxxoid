@@ -655,10 +655,10 @@ class _IDEHomeState extends State<IDEHome> {
 
   IconData _fileIcon(String name) {
     final ext = name.split('.').last.toLowerCase();
-    if (['html','htm'].contains(ext)) return Icons.html;
+    if (['html','htm'].contains(ext)) return Icons.code;
     if (ext == 'py') return Icons.code;
-    if (['js','ts'].contains(ext)) return Icons.javascript;
-    if (ext == 'css') return Icons.css;
+    if (['js','ts'].contains(ext)) return Icons.code;
+    if (ext == 'css') return Icons.code;
     return Icons.insert_drive_file_outlined;
   }
 
